@@ -1,0 +1,9 @@
+{
+  "name": "the-last-canvas",
+  "engine": "godot",
+  "launch": { "cmd": "${GODOT}", "args": ["--path", "."] },
+  "log": { "stdout": true },
+  "window": "THE LAST CANVAS",
+  "sourceRoots": ["scripts"],
+  "vars": { "GODOT": "C:/Users/admin/Downloads/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe" }
+}
