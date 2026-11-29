@@ -115,6 +115,40 @@ func toast(message: String, duration := 2.5) -> void:
 	dialogue.toast(message, duration)
 
 
+# --- Sound effects ---
+
+## Plays a sound once. If the file doesn't exist yet, plays a short placeholder click instead.
+func play_sfx(path: String) -> void:
+	var sfx := AudioStreamPlayer.new()
+	sfx.stream = load(path) if ResourceLoader.exists(path) else _placeholder_click()
+	add_child(sfx)
+	sfx.finished.connect(sfx.queue_free)
+	sfx.play()
+
+
+## A double "clack" generated in code, used until real sound files exist.
+func _placeholder_click() -> AudioStreamWAV:
+	var rate := 22050
+	var count := int(rate * 0.3)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var rng := RandomNumberGenerator.new()
+	for i in count:
+		var t := float(i) / rate
+		var s := 0.0
+		for start: float in [0.0, 0.12]:
+			var dt := t - start
+			if dt >= 0.0:
+				s += exp(-dt * 60.0) * (rng.randf_range(-0.6, 0.6) + 0.5 * sin(TAU * 1800.0 * dt))
+		data.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 20000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
 # --- Fades and scene changes ---
 
 func fade_out(duration := 0.6, color := Color.BLACK) -> void:

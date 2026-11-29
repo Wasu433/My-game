@@ -15,6 +15,10 @@ run/main_scene="res://scenes/ui/title.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[autoload]
+
+Game="*res://scripts/systems/game.gd"
+
 [display]
 
 window/stretch/mode="canvas_items"
@@ -26,12 +30,7 @@ window/stretch/aspect="expand"
 
 [rendering]
 
-environment/defaults/default_clear_color=Color(0.04, 0.035, 0.05, 1)
-
 rendering_device/driver.windows="d3d12"
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-
-[autoload]
-
-Game="*res://scripts/systems/game.gd"
+environment/defaults/default_clear_color=Color(0.04, 0.035, 0.05, 1)

@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://bosq5mut4ppls"
+
+[deps]
+
+files=["res://assets/environments/CozyInteriors_Lite/spritesheets/index.name.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.category.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.variant.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.size.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.x.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.y.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.w.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.h.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.tiles.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.tiles.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.seamless.translation"]
+
+source_file="res://assets/environments/CozyInteriors_Lite/spritesheets/index.csv"
+dest_files=["res://assets/environments/CozyInteriors_Lite/spritesheets/index.name.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.category.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.variant.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.size.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.x.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.y.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.w.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.h.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.tiles.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.tiles.translation", "res://assets/environments/CozyInteriors_Lite/spritesheets/index.seamless.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true
