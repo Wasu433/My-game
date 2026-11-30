@@ -27,7 +27,7 @@ An RPG Maker-style horror game: top-down 2D, 4-direction movement, exploration, 
 | `scripts/levels/` | Level logic and events (`bedroom.gd`, `flower_field.gd`) |
 | `scripts/npcs/` | NPC behavior, such as walking in cutscenes and chasing |
 | `scripts/ui/` | Title screen and end screen |
-| `data/dialogue/` | Dialogue the game reads. `arc1.json` holds every line in Arc 1 |
+| `data/dialogue/` | Dialogue the game reads, one file per location (`bedroom.json`, `flower_field.json`). The game loads every `.json` here, so keys must be unique across files |
 | `data/items/` | Item data |
 | `docs/` | Design docs and notes |
 
@@ -35,7 +35,7 @@ An RPG Maker-style horror game: top-down 2D, 4-direction movement, exploration, 
 
 - **Placeholder art:** there is no art yet. Characters (`scripts/player/actor.gd`) and rooms are drawn in code with `_draw()`, and real sprites replace them later.
 - **Levels in code:** each `.tscn` file is just a root node with a script, and the script builds everything else (walls, objects, `Interactable`s, the player).
-- **Dialogue:** use `await Game.say("key")`, which reads lines from `data/dialogue/arc1.json`. A line written as `"ชื่อ: ข้อความ"` shows the speaker's name. A line without `: ` is narration.
+- **Dialogue:** use `await Game.say("key")`, which reads lines from the location's file in `data/dialogue/` (for example `bedroom.json`). A line written as `"ชื่อ: ข้อความ"` shows the speaker's name. A line without `: ` is narration.
 - **Locking:** `Game.lock()` and `Game.unlock()` stop the player during cutscenes. `Game.say` locks by itself.
 - **Physics layers:** 1 = world, 2 = interactables, 4 = actors.
 - **Running and testing:** Godot is at `C:/Users/admin/Downloads/Godot_v4.7.2-stable_win64.exe/`. After adding a `class_name`, run `--headless --import` once to rebuild the class cache.

@@ -2,7 +2,8 @@ extends Node
 ## Global game state. Autoloaded as "Game".
 ## Handles input setup, dialogue lines, screen fades, scene changes and the UI theme.
 
-const DIALOGUE_PATH := "res://data/dialogue/arc1.json"
+## Dialogue lives in one .json file per location (bedroom.json, flower_field.json, ...).
+const DIALOGUE_DIR := "res://data/dialogue"
 
 var flags: Dictionary = {}
 var theme: Theme
@@ -17,6 +18,8 @@ var busy: bool:
 var _lines: Dictionary = {}
 var _locks: int = 0
 var _fade: ColorRect
+var _cg_layer: CanvasLayer
+var _cg: TextureRect
 
 
 func _ready() -> void:
@@ -35,6 +38,23 @@ func _ready() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.modulate.a = 0.0
 	layer.add_child(_fade)
+
+	# Full-screen CG pictures: below the fade (so fades cover them), below the dialogue box.
+	_cg_layer = CanvasLayer.new()
+	_cg_layer.layer = 89
+	_cg_layer.visible = false
+	add_child(_cg_layer)
+	var cg_bg := ColorRect.new()
+	cg_bg.color = Color.BLACK
+	cg_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cg_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cg_layer.add_child(cg_bg)
+	_cg = TextureRect.new()
+	_cg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_cg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_cg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cg_layer.add_child(_cg)
 
 	# Side borders: above the fade (they stay during black screens), below the dialogue box.
 	var frame_layer := CanvasLayer.new()
@@ -67,7 +87,7 @@ func get_lines(key: String) -> Array:
 	return _lines[key]
 
 
-## Shows every line under `key` in data/dialogue/arc1.json and waits until the player reads them all.
+## Shows every line under `key` (from any file in data/dialogue/) and waits until the player reads them all.
 func say(key: String) -> void:
 	await say_lines(get_lines(key))
 
@@ -109,6 +129,35 @@ func say_center(key: String) -> void:
 
 	layer.queue_free()
 	unlock()
+
+
+## Fades to black, shows a full-screen CG picture, shows the lines under `key` over it,
+## then fades back to the level.
+func say_with_cg(cg_path: String, key: String) -> void:
+	lock()
+	await fade_out(0.5)
+	show_cg(cg_path)
+	await fade_in(0.5)
+	await say(key)
+	await fade_out(0.5)
+	hide_cg()
+	await fade_in(0.5)
+	unlock()
+
+
+## Shows a full-screen picture (under the dialogue box) right away. Use hide_cg() to remove it.
+func show_cg(path: String) -> void:
+	if ResourceLoader.exists(path):
+		_cg.texture = load(path)
+	else:
+		push_warning("Missing CG: " + path)
+		_cg.texture = null
+	_cg_layer.visible = true
+
+
+func hide_cg() -> void:
+	_cg_layer.visible = false
+	_cg.texture = null
 
 
 func toast(message: String, duration := 2.5) -> void:
@@ -208,16 +257,23 @@ func _add_action(action: StringName, keys: Array) -> void:
 		InputMap.action_add_event(action, ev)
 
 
+## Loads every .json file in DIALOGUE_DIR (one file per location) into one list of keys.
+## Keys starting with "_" (like "_readme") are notes, not dialogue.
 func _load_lines() -> void:
-	var file := FileAccess.open(DIALOGUE_PATH, FileAccess.READ)
-	if file == null:
-		push_error("Can't open " + DIALOGUE_PATH)
-		return
-	var data: Variant = JSON.parse_string(file.get_as_text())
-	if data is Dictionary:
-		_lines = data
-	else:
-		push_error("Dialogue JSON is invalid: " + DIALOGUE_PATH)
+	for file_name: String in DirAccess.get_files_at(DIALOGUE_DIR):
+		if not file_name.ends_with(".json"):
+			continue
+		var path := DIALOGUE_DIR.path_join(file_name)
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if not data is Dictionary:
+			push_error("Dialogue JSON is invalid: " + path)
+			continue
+		for key: String in data:
+			if key.begins_with("_"):
+				continue
+			if _lines.has(key):
+				push_warning("Dialogue key \"%s\" is in more than one file (%s wins)" % [key, file_name])
+			_lines[key] = data[key]
 
 
 func _build_theme() -> void:

@@ -1,6 +1,44 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cqiwcfw28fswt"]
 
-[ext_resource type="Script" path="res://scripts/levels/bedroom.gd" id="1"]
+[ext_resource type="Script" uid="uid://8x5l4aj1yjlw" path="res://scripts/levels/bedroom.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://6goc6q4ohinr" path="res://assets/characters/south.png" id="2_v4gs4"]
 
-[node name="Bedroom" type="Node2D"]
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_3owqy"]
+size = Vector2(20, 32)
+
+[sub_resource type="SpriteFrames" id="SpriteFrames_2w0kd"]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("2_v4gs4")
+}],
+"loop": 1,
+"name": &"default",
+"speed": 5.0
+}]
+
+[node name="Bedroom" type="Node2D" unique_id=1105665174]
+modulate = Color(0.79, 0.79, 0.79, 0.99607843)
+position = Vector2(-27, -35)
 script = ExtResource("1")
+show_guides = null
+
+[node name="played" type="CharacterBody2D" parent="." unique_id=2121821132]
+
+[node name="Sprite2D" type="Sprite2D" parent="played" unique_id=1224639033]
+visible = false
+position = Vector2(30.000002, 23)
+scale = Vector2(0.20338984, 0.19540156)
+texture = ExtResource("2_v4gs4")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="played/Sprite2D" unique_id=1714354757]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="played" unique_id=649368291]
+position = Vector2(30, 30)
+shape = SubResource("RectangleShape2D_3owqy")
+
+[node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="played" unique_id=1967470762]
+visible = false
+position = Vector2(30, 24)
+scale = Vector2(0.19915254, 0.19915256)
+sprite_frames = SubResource("SpriteFrames_2w0kd")

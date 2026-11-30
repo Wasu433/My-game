@@ -13,8 +13,26 @@ var _probe: Area2D
 
 
 func _ready() -> void:
-	dress_color = Color("#7a5c8f")
-	hair_color = Color("#2a1f1d")
+	# Real art (cut from assets/characters/heroine/source/ by a script).
+	sprites = {
+		Vector2.DOWN: preload("res://assets/characters/heroine/heroine_down.png"),
+		Vector2.UP: preload("res://assets/characters/heroine/heroine_up.png"),
+		Vector2.LEFT: preload("res://assets/characters/heroine/heroine_left.png"),
+		Vector2.RIGHT: preload("res://assets/characters/heroine/heroine_right.png"),
+	}
+	sprite_eyes_closed = preload("res://assets/characters/heroine/heroine_down_closed.png")
+	# The textures are 4x the drawn size; smooth filtering keeps them clean when shrunk.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+	# Fallback colors for the code drawing (only used if the sprites are removed),
+	# matching the model: long black hair, red eyes, white shirt, red skirt, black socks.
+	hair_color = Color("#16141c")
+	eye_color = Color("#c4202a")
+	two_piece = true
+	shirt_color = Color("#f4f2f0")
+	skirt_color = Color("#c0282f")
+	sock_color = Color("#1a1a20")
+	hair_length = 17.0
 
 	# A small area in front of her that finds Interactables.
 	_probe = Area2D.new()

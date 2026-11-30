@@ -1,6 +1,6 @@
 # บทพูด Arc 1 (ร่างแรก)
 
-> 🎮 เกมอ่านบทพูดจาก [data/dialogue/arc1.json](../data/dialogue/arc1.json) ไม่ได้อ่านจากไฟล์นี้ ถ้าอยากให้บทในเกมเปลี่ยน ให้แก้ที่ไฟล์ JSON นั้น
+> 🎮 เกมอ่านบทพูดจากไฟล์ JSON ใน [data/dialogue/](../data/dialogue/) แยกตามสถานที่ ([bedroom.json](../data/dialogue/bedroom.json), [flower_field.json](../data/dialogue/flower_field.json)) ไม่ได้อ่านจากไฟล์นี้ ถ้าอยากให้บทในเกมเปลี่ยน ให้แก้ที่ไฟล์ JSON เหล่านั้น
 
 > ร่างให้ไว้ก่อน แก้ เพิ่ม หรือลบได้ตามสบาย
 > - `ตัวเอก` = ชื่อชั่วคราว ยังไม่ได้ตั้งชื่อ
