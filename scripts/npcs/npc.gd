@@ -1,6 +1,6 @@
 class_name Npc
 extends Actor
-## NPC that can walk to a point (for cutscenes) or chase a target.
+## NPC that can walk to a point (walk_to, from Actor) or chase a target.
 
 signal caught_target
 
@@ -29,16 +29,3 @@ func stop_chase() -> void:
 	chase_target = null
 	moving = false
 	velocity = Vector2.ZERO
-
-
-## Walks straight to `target` (ignores walls; use it for cutscenes).
-func walk_to(target: Vector2, speed := 70.0) -> void:
-	var delta := target - position
-	if delta.length() < 1.0:
-		return
-	facing = dir_to_facing(delta)
-	moving = true
-	var tw := create_tween()
-	tw.tween_property(self, "position", target, delta.length() / speed)
-	await tw.finished
-	moving = false

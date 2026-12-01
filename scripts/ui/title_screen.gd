@@ -1,14 +1,15 @@
 extends Control
 ## Title screen with an RPG Maker-style menu.
-## Up / Down moves the cursor, Z / Enter picks. "New game" and "Exit" work for now:
-## the other items are shown grayed out until their features exist.
+## Up / Down moves the cursor, Z / Enter picks. "Options" is grayed out until it exists.
+## "Continue" opens the load list, and is grayed out while there are no save files.
 
 const FIRST_SCENE := "res://scenes/bedroom/bedroom.tscn"
 
 ## Menu items in order. "enabled": false = grayed out and does nothing when picked.
+## "continue" is only enabled when a save exists (see _is_enabled).
 const MENU := [
 	{"id": "new_game", "text": "New game", "enabled": true},
-	{"id": "continue", "text": "Continue", "enabled": false},
+	{"id": "continue", "text": "Continue", "enabled": true},
 	{"id": "options", "text": "Options", "enabled": false},
 	{"id": "exit", "text": "Exit", "enabled": true},
 ]
@@ -57,6 +58,8 @@ func _ready() -> void:
 	controls.offset_bottom = -16
 	add_child(controls)
 
+	if SaveGame.has_any():
+		_cursor = 1  # Start on "Continue" when there's something to continue
 	_update_cursor()
 	Game.fade_in(0.8)
 
@@ -88,7 +91,7 @@ func _build_menu() -> PanelContainer:
 	panel.add_child(list)
 	for item: Dictionary in MENU:
 		var row := PanelContainer.new()
-		var label := Game.make_label(item.text, 26, TEXT_COLOR if item.enabled else DISABLED_COLOR)
+		var label := Game.make_label(item.text, 26, TEXT_COLOR if _is_enabled(item) else DISABLED_COLOR)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		label.custom_minimum_size.x = 170
 		row.add_child(label)
@@ -120,14 +123,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pick(MENU[_cursor])
 
 
+func _is_enabled(item: Dictionary) -> bool:
+	if item.id == "continue":
+		return SaveGame.has_any()
+	return item.enabled
+
+
 func _pick(item: Dictionary) -> void:
-	if not item.enabled:
+	if not _is_enabled(item):
 		return
 	match item.id:
 		"new_game":
 			_started = true
 			Game.flags.clear()
+			Game.play_time = 0.0
 			Game.change_scene(FIRST_SCENE, 1.0)
+		"continue":
+			var slot: int = await Game.pick_save_slot(false)
+			if slot >= 0 and Game.load_game(slot):
+				_started = true
 		"exit":
 			_started = true
 			await Game.fade_out(0.5)

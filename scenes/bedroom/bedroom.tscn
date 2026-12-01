@@ -21,7 +21,6 @@ animations = [{
 modulate = Color(0.79, 0.79, 0.79, 0.99607843)
 position = Vector2(-27, -35)
 script = ExtResource("1")
-show_guides = null
 
 [node name="played" type="CharacterBody2D" parent="." unique_id=2121821132]
 
@@ -34,6 +33,7 @@ texture = ExtResource("2_v4gs4")
 [node name="AnimationPlayer" type="AnimationPlayer" parent="played/Sprite2D" unique_id=1714354757]
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="played" unique_id=649368291]
+visible = false
 position = Vector2(30, 30)
 shape = SubResource("RectangleShape2D_3owqy")
 

@@ -51,6 +51,24 @@ func _init() -> void:
 	add_child(shape)
 
 
+## Walks straight to `target` with the walk animation, ignoring walls (for cutscenes).
+## Her own movement (player input, chasing, following) is paused until she gets there.
+func walk_to(target: Vector2, speed := 70.0) -> void:
+	var delta := target - position
+	if delta.length() < 1.0:
+		return
+	var was_processing := is_physics_processing()
+	set_physics_process(false)
+	velocity = Vector2.ZERO
+	facing = dir_to_facing(delta)
+	moving = true
+	var tw := create_tween()
+	tw.tween_property(self, "position", target, delta.length() / speed)
+	await tw.finished
+	moving = false
+	set_physics_process(was_processing)
+
+
 func _process(delta: float) -> void:
 	if moving:
 		_anim += delta * 10.0

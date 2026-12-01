@@ -1,11 +1,18 @@
 extends Node
 ## Global game state. Autoloaded as "Game".
-## Handles input setup, dialogue lines, screen fades, scene changes and the UI theme.
+## Handles input setup, dialogue lines, screen fades, scene changes, pop-up menus,
+## the pause menu, saving / loading, settings and the UI theme.
 
 ## Dialogue lives in one .json file per location (bedroom.json, flower_field.json, ...).
 const DIALOGUE_DIR := "res://data/dialogue"
+const TITLE_SCENE := "res://scenes/ui/title.tscn"
+const SETTINGS_PATH := "user://settings.cfg"
+const WINDOW_BORDER := Color(0.85, 0.8, 0.9)
 
 var flags: Dictionary = {}
+## Seconds played in this run. Counts while a level is on screen (the side borders are
+## showing), not on the title or end screens. Saved with the game.
+var play_time := 0.0
 var theme: Theme
 var dialogue: DialogueBox
 ## Decorative side borders. Title and end screens hide them; levels show them.
@@ -28,6 +35,7 @@ func _ready() -> void:
 	_setup_input()
 	_load_lines()
 	_build_theme()
+	load_settings()
 
 	var layer := CanvasLayer.new()
 	layer.layer = 90
@@ -66,6 +74,11 @@ func _ready() -> void:
 	dialogue = DialogueBox.new()
 	dialogue.ui_theme = theme
 	add_child(dialogue)
+
+
+func _process(delta: float) -> void:
+	if frame.visible:
+		play_time += delta
 
 
 # --- Locking: while locked, the player can't move or interact. ---
@@ -223,10 +236,174 @@ func change_scene(path: String, duration := 0.6, color := Color.BLACK) -> void:
 	lock()
 	await fade_out(duration, color)
 	_locks = 0
+	get_tree().paused = false  # In case it was called from the pause menu
 	get_tree().change_scene_to_file(path)
 
 
+# --- Menus ---
+
+## Shows a pop-up list (see MenuWindow) and waits for a pick.
+## `rows`: [{"text": String or Array of columns, "enabled": bool}, ...].
+## Returns the picked index, or `cancel_index` if the player pressed X / Esc.
+func menu(title: String, rows: Array, cursor := 0, cancel_index := -1, width := 300.0) -> int:
+	lock()
+	var win := MenuWindow.new()
+	win.title = title
+	win.rows = rows
+	win.cursor = cursor
+	win.cancel_index = cancel_index
+	win.min_width = width
+	add_child(win)
+	var index: int = await win.closed
+	win.queue_free()
+	# Short pause so the key press that closed the window doesn't also trigger an interaction.
+	await get_tree().create_timer(0.15).timeout
+	unlock()
+	return index
+
+
+## Asks a question with a few answers. Returns the answer's index.
+## X / Esc picks `cancel_index` (-1 = can't tell it apart from a cancel).
+func choose(question: String, options: Array, cancel_index := -1) -> int:
+	var rows := []
+	for option: Variant in options:
+		rows.append({"text": str(option), "enabled": true})
+	return await menu(question, rows, 0, cancel_index)
+
+
+# --- Saving and loading ---
+
+## Opens the full-screen file list (SaveScreen) and lets the player pick one of the
+## SaveGame.MAX_SLOTS files. Returns the slot, or -1 if cancelled.
+## Saving: every file can be picked (a used one gets overwritten). Loading: only used files.
+func pick_save_slot(saving: bool) -> int:
+	lock()
+	var screen := SaveScreen.new()
+	screen.saving = saving
+	add_child(screen)
+	var slot: int = await screen.closed
+	screen.queue_free()
+	await get_tree().create_timer(0.15).timeout
+	unlock()
+	return slot
+
+
+## Seconds as "HH:MM:SS".
+func format_time(seconds: float) -> String:
+	var s := int(seconds)
+	return "%02d:%02d:%02d" % [s / 3600, s / 60 % 60, s % 60]
+
+
+## Asks "save?" and, if yes, lets the player pick a slot and saves there.
+## Loading that slot later starts `scene`; `place` is the name shown in the slot list.
+## Cancelling the slot list goes back to the question.
+func offer_save(scene: String, place: String) -> void:
+	while await choose("บันทึกเกมก่อนไปต่อไหม?", ["บันทึก", "ไม่บันทึก"], 1) == 0:
+		while true:
+			var slot: int = await pick_save_slot(true)
+			if slot < 0:
+				break  # Back to the question
+			if SaveGame.exists(slot):
+				var ask := "มีข้อมูลใน File %02d แล้ว เขียนทับไหม?" % (slot + 1)
+				if await choose(ask, ["เขียนทับ", "ไม่"], 1) != 0:
+					continue  # Pick another slot
+			if SaveGame.write(slot, scene, place):
+				toast("บันทึกลง File %02d แล้ว" % (slot + 1))
+			else:
+				toast("บันทึกไม่สำเร็จ")
+			return
+
+
+## Loads a save: restores the flags and goes to its scene. Returns false if the save can't be used.
+func load_game(slot: int) -> bool:
+	var data := SaveGame.read(slot)
+	var scene := str(data.get("scene", ""))
+	if data.is_empty() or not ResourceLoader.exists(scene):
+		toast("โหลด File %02d ไม่ได้" % (slot + 1))
+		return false
+	flags = data["flags"]
+	play_time = float(data.get("play_time", 0.0))
+	change_scene(scene, 1.0)
+	return true
+
+
+# --- Pause menu (Esc) ---
+
+## Opens the pause menu (see PauseMenu) when Esc is pressed in a level and nothing else
+## is going on. The level is paused while it's open.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("menu") and not event.is_echo() and frame.visible and not busy:
+		get_viewport().set_input_as_handled()
+		open_pause_menu()
+
+
+func open_pause_menu() -> void:
+	lock()
+	get_tree().paused = true
+	var menu_layer := PauseMenu.new()
+	add_child(menu_layer)
+	var to_title: bool = await menu_layer.closed
+	menu_layer.queue_free()
+	if to_title:
+		# Stay paused while the screen fades; change_scene unpauses.
+		change_scene(TITLE_SCENE, 1.0)
+		return
+	get_tree().paused = false
+	# Short pause so the key press that closed it doesn't also trigger an interaction.
+	await get_tree().create_timer(0.15).timeout
+	unlock()
+
+
+# --- Settings (saved to SETTINGS_PATH) ---
+
+## Master volume, 0 - 100.
+var volume := 100
+var fullscreen := false
+
+
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		volume = clampi(int(cfg.get_value("audio", "volume", 100)), 0, 100)
+		fullscreen = bool(cfg.get_value("display", "fullscreen", false))
+	apply_settings()
+
+
+func apply_settings() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(volume / 100.0))
+	AudioServer.set_bus_mute(0, volume == 0)
+	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	var current := DisplayServer.window_get_mode()
+	var is_full := current == DisplayServer.WINDOW_MODE_FULLSCREEN or current == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	if is_full != fullscreen:
+		DisplayServer.window_set_mode(mode)
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("display", "fullscreen", fullscreen)
+	cfg.save(SETTINGS_PATH)
+
+
 # --- UI helpers ---
+
+## A dark window with a double light border (save screen, pause menu).
+func make_window() -> PanelContainer:
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.05, 0.09, 0.96)
+	style.border_color = WINDOW_BORDER
+	style.set_border_width_all(2)
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 6
+	style.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel", style)
+	# The inner line of the double border, in the margin just inside the outer one
+	panel.draw.connect(func() -> void:
+		panel.draw_rect(Rect2(Vector2(5, 5), panel.size - Vector2(10, 10)), Color(WINDOW_BORDER, 0.35), false, 1.0))
+	return panel
+
 
 func make_label(text: String, size: int, color := Color.WHITE) -> Label:
 	var label := Label.new()
@@ -246,6 +423,8 @@ func _setup_input() -> void:
 	_add_action("move_right", [KEY_RIGHT, KEY_D])
 	_add_action("run", [KEY_SHIFT])
 	_add_action("interact", [KEY_Z, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])
+	_add_action("cancel", [KEY_X, KEY_ESCAPE, KEY_BACKSPACE])
+	_add_action("menu", [KEY_ESCAPE])  # Opens the pause menu in levels
 
 
 func _add_action(action: StringName, keys: Array) -> void:

@@ -1,13 +1,17 @@
 @tool
 extends Node2D
-## Bedroom (Arc 1, part 1). Placeholder art is drawn in _draw().
-## The layout follows the bedroom concept art (bed top-left, mirror and window on the
-## back wall, paint rack on the right, desk and easels along the bottom, door bottom-right).
+## Bedroom (Arc 1, part 1). The room is one pixel-art picture (BG_TEXTURE) drawn under
+## everything. Only the parts that change are drawn on top: the window when its curtains
+## are open, the painting (so it can fall), and the door recess (still drawn in code).
+## Bed top-left, mirror and window on the back wall, paint rack on the right,
+## desk and easel along the bottom, door bottom-right.
 ##
 ## Flow: intro -> open the window -> inspect all ITEMS -> the door unlocks -> open the door -> flower field.
 
 # ============================================================
-#  ROOM LAYOUT: edit the numbers here to resize or rearrange the room.
+#  ROOM LAYOUT: where things are, for collisions and interactions.
+#  These numbers match the room picture. If you move something here, the picture
+#  doesn't move with it, so change the picture too.
 #  Units are pixels. (0, 0) is the top-left corner of the floor.
 #  x grows to the right, y grows downward.
 #  Rect2(x, y, width, height)
@@ -66,12 +70,26 @@ const FLOOR_ITEMS := {
 const ALCOVE := Rect2(W, 152, 20, H - 152)
 const ALCOVE_WALL := 32.0  # Height of the recess's back wall
 
+## Room art. Made from assets/environments/bedroom/source/bedroom_reference.jpg by
+## source/RoomBuild.cs (cuts out the painting, fills the wall behind it, and makes the
+## floor without the window light).
+const BG_TEXTURE := preload("res://assets/environments/bedroom/bedroom_bg.jpg")
+const PAINTING_TEXTURE := preload("res://assets/environments/bedroom/bedroom_painting.png")
+## The floor under the window with no light on it, shown while the curtains are open.
+const FLOOR_OPEN_TEXTURE := preload("res://assets/environments/bedroom/bedroom_floor_window_open.png")
+## Picture pixels per room pixel, and where room (0, 0) is in the picture.
+const ART_SCALE := 6.74
+const ART_ORIGIN := Vector2(119, 420)
+const FLOOR_OPEN_AT := Vector2(914, 420)  # Top-left of FLOOR_OPEN_TEXTURE in the picture
+
 const FLOOR_COLOR := Color("#8a6a52")
 const FLOOR_LINE := Color("#6c513e")
 const WALL_COLOR := Color("#857492")
 const WALL_STRIPE := Color("#76668a")
 const OUTSIDE := Color("#2e2733")
-const WOOD_DARK := Color("#6b4a32")
+## Window colors, taken from the picture
+const CURTAIN := Color("#e59ea4")
+const CURTAIN_TRIM := Color("#d86e82")
 
 ## Editor only: red outlines for solid furniture and cyan boxes for the wake-up spots.
 ## Tick this in the Inspector to check walking gaps. It never shows in the game.
@@ -94,6 +112,8 @@ var _window_slammed := false
 
 
 func _ready() -> void:
+	# The room picture is drawn ~7x smaller than its real size; smooth it down cleanly.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	if Engine.is_editor_hint():
 		return  # In the editor, only draw the room (see _draw). Nothing else runs.
 	Game.frame.visible = true
@@ -328,13 +348,16 @@ func _drop_painting() -> void:
 	Game.play_sfx(BREAK_SFX)
 
 
-## She opens the unlocked door and steps through into the next scene (no dialogue).
+## She opens the unlocked door, gets the chance to save, then steps through into the next scene.
+## A save made here starts at the flower field when loaded.
 func _open_door() -> void:
 	if _door_open:
 		return
 	Game.lock()
 	Game.play_sfx(OPEN_SFX)
 	_door_open = true
+	await _wait(0.6)  # Let the light from the open door show first
+	await Game.offer_save(FIELD_SCENE, "ทุ่งดอกไม้")
 	Game.change_scene(FIELD_SCENE, 1.5, Color.WHITE)
 
 
@@ -368,236 +391,82 @@ func _add_interactable(id: String, rect: Rect2) -> void:
 
 
 
-# --- Placeholder art ---
+# --- Art ---
 
 func _draw() -> void:
-	_draw_floor()
-	_draw_wall()
+	# The whole room picture, placed so its floor corner sits on room (0, 0)
+	draw_texture_rect(BG_TEXTURE, _art_rect(Vector2.ZERO, BG_TEXTURE.get_size()), false)
+	if _curtains_open():
+		draw_texture_rect(FLOOR_OPEN_TEXTURE, _art_rect(FLOOR_OPEN_AT, FLOOR_OPEN_TEXTURE.get_size()), false)
+		_draw_open_window(WALL_ITEMS["window"])
+
+	# Door recess and the dark walls around it (unchanged from the code-drawn room)
 	_draw_alcove()
-	# Side and front walls (dark, seen from above)
 	var aw := ALCOVE.size.x
 	var alcove_top := ALCOVE.position.y - ALCOVE_WALL  # Top edge of the alcove's back wall
-	draw_rect(Rect2(-16, 0, 16, H + 16), OUTSIDE)
 	draw_rect(Rect2(W, 0, 16, alcove_top), OUTSIDE)  # Right wall, down to the alcove
 	draw_rect(Rect2(W, alcove_top - 8, aw + 16, 8), OUTSIDE)  # Over the alcove
 	draw_rect(Rect2(ALCOVE.end.x, alcove_top - 8, 16, ALCOVE_WALL + ALCOVE.size.y + 24), OUTSIDE)  # Alcove's right side
 	draw_rect(Rect2(-16, H, W + aw + 32, 16), OUTSIDE)
 
-	for id: String in WALL_ITEMS:
-		_draw_item(id, WALL_ITEMS[id])
-	_draw_folded_easel(Vector2(200, 146))  # Behind the bin, just decoration
-	for id: String in FLOOR_ITEMS:
-		_draw_item(id, FLOOR_ITEMS[id])
+	_draw_painting(WALL_ITEMS["painting"])
 
 	if Engine.is_editor_hint() and show_guides:
 		_draw_editor_guides()
 
 
-## Wooden planks: long horizontal boards across the whole room.
-## Pink light falls from the window while the curtains are shut.
-func _draw_floor() -> void:
-	draw_rect(Rect2(0, 0, W, H), FLOOR_COLOR)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var row := 0
-	for y in range(0, int(H), 16):
-		draw_line(Vector2(0, y), Vector2(W, y), FLOOR_LINE, 1.0)
-		var x := fmod(row * 53.0, 96.0)
-		while x < W:
-			draw_line(Vector2(x, y), Vector2(x, y + 16), FLOOR_LINE, 1.0)
-			x += 96.0
-		# A few grain marks
-		for i in 3:
-			var g := Vector2(rng.randf_range(4, W - 20), y + rng.randf_range(4, 12))
-			draw_line(g, g + Vector2(rng.randf_range(8, 18), 0), Color(FLOOR_LINE, 0.5), 1.0)
-		row += 1
-	if not _window_open or _window_slammed:
-		var win: Rect2 = WALL_ITEMS["window"]
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(win.position.x - 4, 0), Vector2(win.end.x + 4, 0),
-			Vector2(win.end.x + 30, 70), Vector2(win.position.x - 30, 70),
-		]), Color(1.0, 0.78, 0.85, 0.1))
+## Room-space rect for a piece of the picture. `at` = its top-left in picture pixels
+## (Vector2.ZERO for the whole picture), `size` = its size in picture pixels.
+func _art_rect(at: Vector2, size: Vector2) -> Rect2:
+	return Rect2((at - ART_ORIGIN) / ART_SCALE, size / ART_SCALE)
 
 
-## Lilac striped wallpaper with a cream baseboard.
-func _draw_wall() -> void:
-	draw_rect(Rect2(-16, -WALL, W + 32, WALL), WALL_COLOR)
-	for x in range(-16, int(W) + 16, 16):
-		draw_rect(Rect2(x, -WALL, minf(8.0, W + 16 - x), WALL), WALL_STRIPE)
-	draw_rect(Rect2(-16, -6, W + 32, 6), Color("#e7d5cc"))
-	draw_rect(Rect2(-16, -6, W + 32, 1), Color("#f6ebe4"))
-	draw_rect(Rect2(0, 0, W, 2), Color(0, 0, 0, 0.18))  # Shadow under the baseboard
+func _curtains_open() -> bool:
+	return _window_open and not _window_slammed
 
 
-## Editor-only guides (never shown in the game): red outline = solid furniture,
-## cyan box = her size (12x8 feet) at the wake-up spots, to judge walking gaps.
+## The picture shows the curtains shut. Open: black outside, curtains bunched at the sides.
+## Drawn on whole room pixels so it matches the picture's pixel size.
+func _draw_open_window(r: Rect2) -> void:
+	var inner := Rect2(r.position + Vector2(4, 4), r.size - Vector2(8, 8)).abs()
+	inner = Rect2(inner.position.round(), inner.size.round())
+	draw_rect(inner, CURTAIN_TRIM)
+	draw_rect(inner.grow(-1), Color.BLACK)
+	var fold := CURTAIN.darkened(0.12)
+	for side: int in [0, 1]:
+		var x := inner.position.x + 1 if side == 0 else inner.end.x - 11
+		var cur := Rect2(x, inner.position.y + 1, 10, inner.size.y - 2)
+		draw_rect(cur, CURTAIN)
+		for fx: float in [3.0, 6.0]:  # Folds
+			draw_rect(Rect2(cur.position.x + fx, cur.position.y, 1, cur.size.y), fold)
+		# Tie-back, pinching the curtain in at the middle
+		var tie_y := cur.position.y + floorf(cur.size.y * 0.55)
+		draw_rect(Rect2(cur.position.x, tie_y, cur.size.x, 2), CURTAIN_TRIM)
+		var edge := cur.end.x if side == 0 else cur.position.x - 1
+		draw_rect(Rect2(edge, cur.position.y, 1, cur.size.y), CURTAIN_TRIM)
+
+
+## The painting, drawn from its own texture so it can drop, tilt and crack.
+## While it hangs it sits exactly over its spot in the room picture.
+func _draw_painting(r: Rect2) -> void:
+	if _painting_drop > 0.0:
+		draw_circle(Vector2(r.get_center().x, r.position.y - 3), 1.5, Color("#3a3036"))  # The empty nail
+	var center := r.get_center() + Vector2(0, _painting_drop)
+	draw_set_transform(center, _painting_tilt)
+	var local := Rect2(-r.size / 2.0, r.size)
+	draw_texture_rect(PAINTING_TEXTURE, local, false)
+	if _painting_broken:
+		_draw_cracks(local)
+	draw_set_transform(Vector2.ZERO)
+	if _painting_broken:
+		_draw_shards(Vector2(center.x, r.end.y + _painting_drop))
+
+
 func _draw_editor_guides() -> void:
 	for id: String in FLOOR_ITEMS:
 		draw_rect(FLOOR_ITEMS[id], Color(1, 0.3, 0.3, 0.9), false, 1.0)
 	for spot: Vector2 in [BED_HEAD, BED_EXIT, WAKE_SPOT]:
 		draw_rect(Rect2(spot + Vector2(-6, -8), Vector2(12, 8)), Color(0.3, 1, 1, 0.9), false, 1.0)
-
-
-func _draw_item(id: String, r: Rect2) -> void:
-	match id:
-		"frame_cat", "frame_cloud", "frame_sky", "frame_flower", "frame_doodle":
-			_draw_small_frame(id, r)
-		"mirror":
-			var full := Rect2(r.position.x, -50, r.size.x, r.end.y + 50)
-			draw_rect(Rect2(full.position + Vector2(2, 2), full.size), Color(0, 0, 0, 0.2))
-			draw_rect(full, WOOD_DARK)
-			var glass := full.grow(-3)
-			draw_rect(glass, Color("#cdd3e2"))
-			draw_rect(Rect2(glass.position, Vector2(glass.size.x, glass.size.y * 0.4)), Color("#dcdcea"))
-			var shine := Color(1, 1, 1, 0.6)
-			draw_line(glass.position + Vector2(4, 4), glass.position + Vector2(14, 26), shine, 2.0)
-			draw_line(glass.position + Vector2(10, 4), glass.position + Vector2(18, 18), shine, 1.0)
-			draw_line(glass.position + Vector2(20, 46), glass.position + Vector2(24, 40), shine, 1.0)
-		"painting":
-			if _painting_drop > 0.0:
-				draw_circle(Vector2(r.get_center().x, r.position.y - 3), 1.5, Color("#3a3036"))  # The empty nail
-			var center := r.get_center() + Vector2(0, _painting_drop)
-			draw_set_transform(center, _painting_tilt)
-			var local := Rect2(-r.size / 2.0, r.size)
-			_draw_painting(local)
-			if _painting_broken:
-				_draw_cracks(local)
-			draw_set_transform(Vector2.ZERO)
-			if _painting_broken:
-				_draw_shards(Vector2(center.x, r.end.y + _painting_drop))
-		"window":
-			draw_rect(r, Color("#f5e4dc"))
-			var inner := r.grow(-4)
-			var curtain := Color("#f4b3b8")
-			var trim := Color("#e07a86")
-			if _window_open and not _window_slammed:
-				draw_rect(inner, Color.BLACK)
-				draw_rect(Rect2(inner.position, Vector2(10, inner.size.y)), curtain)
-				draw_rect(Rect2(inner.end.x - 10, inner.position.y, 10, inner.size.y), curtain)
-			else:
-				draw_rect(inner, trim)
-				var half := inner.size.x / 2.0
-				draw_rect(Rect2(inner.position + Vector2(2, 2), Vector2(half - 3, inner.size.y - 4)), curtain)
-				draw_rect(Rect2(inner.position + Vector2(half + 1, 2), Vector2(half - 3, inner.size.y - 4)), curtain)
-		"bed":
-			draw_rect(Rect2(r.position + Vector2(2, 3), r.size), Color(0, 0, 0, 0.2))
-			draw_rect(r, WOOD_DARK)
-			var m := r.grow(-3)
-			draw_rect(m, Color("#efe2dc"))  # Sheet
-			draw_rect(Rect2(m.position + Vector2(8, 3), Vector2(m.size.x - 16, 13)), Color("#fbf5f0"))  # Pillow
-			draw_rect(Rect2(m.position.x, m.position.y + 22, m.size.x, 8), Color("#e6d2cc"))  # Folded sheet
-			draw_rect(Rect2(m.position.x, m.position.y + 29, m.size.x, m.size.y - 29), Color("#4d4870"))  # Blanket
-			draw_colored_polygon(PackedVector2Array([  # Brown throw blanket
-				m.position + Vector2(10, 58), m.position + Vector2(m.size.x, 56),
-				m.position + Vector2(m.size.x, 82), m.position + Vector2(16, 88),
-				m.position + Vector2(0, 84), m.position + Vector2(0, 70),
-			]), Color("#7d6553"))
-			for lx: float in [r.position.x + 3, r.end.x - 7]:
-				draw_rect(Rect2(lx, r.end.y, 4, 3), Color("#3e2c22"))  # Legs
-		"phone":
-			draw_rect(Rect2(r.position + Vector2(2, 3), r.size), Color(0, 0, 0, 0.2))
-			draw_rect(r, Color("#94684a"))  # Nightstand top
-			draw_rect(Rect2(r.position.x, r.end.y - 10, r.size.x, 10), Color("#7a553b"))  # Front
-			draw_rect(Rect2(r.position.x + 2, r.end.y - 2, 3, 3), Color("#3e2c22"))
-			draw_rect(Rect2(r.end.x - 5, r.end.y - 2, 3, 3), Color("#3e2c22"))
-			var dev := Rect2(r.position + Vector2(8, 2), Vector2(14, 17))
-			draw_rect(dev, Color("#c9c5cf"))
-			draw_rect(Rect2(dev.position + Vector2(2, 2), Vector2(10, 7)), Color("#6f8f86"))  # Screen
-			draw_circle(dev.position + Vector2(4, 13), 1.6, Color("#5c5866"))
-			draw_circle(dev.position + Vector2(10, 13), 1.2, Color("#c0505a"))
-		"shelf":
-			# Tall rack full of paint jars
-			draw_rect(Rect2(r.position + Vector2(-2, 3), r.size), Color(0, 0, 0, 0.2))
-			draw_rect(r, Color("#4a3a36"))
-			draw_rect(r.grow(-2), Color("#33282a"))
-			var jars := [
-				Color("#3c3a4a"), Color("#4a4a58"), Color("#e8e6e2"), Color("#6c6a50"),
-				Color("#b8683a"), Color("#e0782a"), Color("#e8b440"), Color("#a8d040"),
-				Color("#c04030"), Color("#b040c0"), Color("#7a3ab0"), Color("#4a5058"),
-				Color("#2e8a4a"), Color("#3a80d0"), Color("#6a8a4a"), Color("#b0b0b0"),
-				Color("#8a2a24"), Color("#3a3434"), Color("#c8c8c8"), Color("#4a4a4a"),
-			]
-			for i in jars.size():
-				var col: int = i % 2
-				var rowi: int = floori(i / 2.0)
-				var jar := Rect2(r.position.x + 3 + col * 10, r.position.y + 4 + rowi * 9, 8, 7)
-				draw_rect(jar, jars[i])
-				draw_rect(Rect2(jar.position, Vector2(jar.size.x, 2)), Color("#9a9aa4"))  # Lid
-		"desk":
-			draw_rect(Rect2(r.position + Vector2(2, 3), r.size), Color(0, 0, 0, 0.2))
-			draw_rect(r, Color("#96714f"))
-			draw_rect(Rect2(r.position.x, r.end.y - 3, r.size.x, 3), Color("#7a5a3e"))
-			draw_rect(r, Color("#6e5038"), false, 1.0)
-			# Stack of paper
-			draw_rect(Rect2(r.position + Vector2(9, 9), Vector2(22, 15)), Color("#e6ddd2"))
-			draw_rect(Rect2(r.position + Vector2(12, 12), Vector2(22, 15)), Color("#f4eee6"))
-			# Brush cup
-			var cup := r.position + Vector2(62, 12)
-			for i in 3:
-				draw_line(cup, cup + Vector2(-3 + i * 3, -9), Color("#4a4048"), 1.5)
-			draw_circle(cup, 4.5, Color("#6c6680"))
-			# Paint tubes
-			var paints := [Color("#e05a5a"), Color("#f2b84c"), Color("#7a6ae0"), Color("#6cc07a"), Color("#d8f060"), Color("#f08aa0")]
-			for i in paints.size():
-				var tube := Rect2(r.position + Vector2(44 + i * 5, 30), Vector2(3, 9))
-				draw_rect(tube, Color("#eeeae4"))
-				draw_rect(Rect2(tube.position + Vector2(0, 3), Vector2(3, 3)), paints[i])
-				if i < 4:
-					draw_circle(tube.position + Vector2(1.5, -1), 2.0, paints[i])
-		"trash":
-			var top := r.position.y + 3
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(r.position.x, top), Vector2(r.end.x, top),
-				Vector2(r.end.x - 2, r.end.y), Vector2(r.position.x + 2, r.end.y),
-			]), Color("#6f737c"))
-			for i in 4:  # Mesh
-				var x := r.position.x + 3 + i * 3.5
-				draw_line(Vector2(x, top + 3), Vector2(x, r.end.y - 1), Color("#565a62"), 1.0)
-			draw_rect(Rect2(r.position.x, top - 1, r.size.x, 3), Color("#8a8e96"))  # Rim
-			draw_circle(Vector2(r.position.x + 6, top), 3.5, Color("#eeeeee"))
-			draw_circle(Vector2(r.position.x + 11, top + 1), 3.0, Color("#dcdcdc"))
-
-
-## The little framed drawings on the wall, each with its own doodle.
-func _draw_small_frame(id: String, r: Rect2) -> void:
-	var frame_color: Color = {
-		"frame_cat": Color("#b9a8d2"), "frame_cloud": Color("#e2a464"),
-		"frame_sky": Color("#e7a2d2"), "frame_flower": Color("#8fb6da"),
-		"frame_doodle": Color("#a9c98e"),
-	}[id]
-	draw_line(Vector2(r.get_center().x, r.position.y - 4), r.position + Vector2(2, 0), Color("#3a3036"), 1.0)  # Hanging string
-	draw_line(Vector2(r.get_center().x, r.position.y - 4), Vector2(r.end.x - 2, r.position.y), Color("#3a3036"), 1.0)
-	draw_rect(r, frame_color)
-	var paper := r.grow(-2)
-	draw_rect(paper, Color("#f3ebe2"))
-	var c := paper.get_center()
-	match id:
-		"frame_cat":
-			var ink := Color("#9a7050")
-			draw_arc(c + Vector2(0, 1), 4.0, 0, TAU, 12, ink, 1.0)
-			draw_line(c + Vector2(-4, -1), c + Vector2(-3, -5), ink, 1.0)
-			draw_line(c + Vector2(4, -1), c + Vector2(3, -5), ink, 1.0)
-		"frame_cloud":
-			draw_circle(c + Vector2(-2, 1), 2.6, Color("#8ab8f0"))
-			draw_circle(c + Vector2(2, 0), 3.0, Color("#d8a0e0"))
-		"frame_sky":
-			draw_circle(c + Vector2(-2, 1), 2.4, Color("#6aa8e0"))
-			draw_circle(c + Vector2(2, 0), 2.8, Color("#6aa8e0"))
-		"frame_flower":
-			draw_line(c + Vector2(0, 1), c + Vector2(0, 7), Color("#5a9a5a"), 1.0)
-			draw_circle(c + Vector2(0, -2), 3.0, Color("#d86aa8"))
-			draw_circle(c + Vector2(0, -2), 1.0, Color("#f2d060"))
-		"frame_doodle":
-			draw_arc(c, 4.0, 0.5, 5.8, 10, Color("#9a7050"), 1.0)
-			draw_circle(c, 1.5, Color("#a89070"))
-
-
-## A folded easel leaning against the wall area (decoration, not solid).
-func _draw_folded_easel(at: Vector2) -> void:
-	var wood := Color("#9a6a40")
-	draw_line(at + Vector2(2, 30), at + Vector2(6, 0), wood, 2.0)
-	draw_line(at + Vector2(10, 30), at + Vector2(7, 0), wood, 2.0)
-	draw_line(at + Vector2(6, 30), at + Vector2(7, 4), Color("#7a5232"), 1.5)
 
 
 ## The door recess: its floor plus its own striped back wall, matching the main room.
@@ -620,22 +489,6 @@ func _draw_alcove() -> void:
 		draw_rect(ALCOVE, Color(1.0, 0.97, 0.85, 0.35))
 	elif _door_unlocked:
 		draw_rect(Rect2(face.position.x, face.end.y - 3, face.size.x, 3), Color(1.0, 0.95, 0.75, 0.7))  # Steady light, no flicker
-
-
-func _draw_painting(r: Rect2) -> void:
-	draw_rect(r, Color("#c9a24a"))
-	var c := r.grow(-4)
-	var horizon := c.size.y * 0.45
-	draw_rect(Rect2(c.position, Vector2(c.size.x, horizon)), Color("#bfe3f5"))
-	draw_rect(Rect2(c.position + Vector2(0, horizon), Vector2(c.size.x, c.size.y - horizon)), Color("#8cc97a"))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	var petals := [Color("#f4a6c0"), Color("#f7e07a"), Color.WHITE]
-	for i in 18:
-		var p := Vector2(rng.randf_range(c.position.x + 2, c.end.x - 2), rng.randf_range(c.position.y + horizon + 2, c.end.y - 2))
-		draw_circle(p, 1.2, petals[i % petals.size()])
-	_draw_tiny_girl(c.position + Vector2(c.size.x * 0.35, c.size.y * 0.85), Color("#6d9bd8"), Color("#c9a26a"), false)  # Maria
-	_draw_tiny_girl(c.position + Vector2(c.size.x * 0.62, c.size.y * 0.82), Color("#b8323f"), Color("#6a1f24"), false)  # Rose
 
 
 ## Cracks spreading out from one impact point across the painting (r is the painting's rect).
@@ -663,15 +516,3 @@ func _draw_shards(at: Vector2) -> void:
 		var s := rng.randf_range(1.5, 3.0)
 		var col := Color("#c9a24a") if i % 3 == 0 else Color(0.85, 0.9, 0.95, 0.85)
 		draw_colored_polygon(PackedVector2Array([p, p + Vector2(s, -s * 0.6), p + Vector2(s * 0.4, s)]), col)
-
-
-func _draw_tiny_girl(feet: Vector2, dress: Color, hair: Color, red_eyes: bool) -> void:
-	draw_colored_polygon(PackedVector2Array([
-		feet + Vector2(-3, 0), feet + Vector2(3, 0),
-		feet + Vector2(1.5, -7), feet + Vector2(-1.5, -7),
-	]), dress)
-	draw_circle(feet + Vector2(0, -9.5), 2.6, hair)
-	draw_circle(feet + Vector2(0, -9), 2.0, Color("#f1d2b6"))
-	if red_eyes:
-		draw_rect(Rect2(feet + Vector2(-1.5, -9.5), Vector2(1, 1)), Color.RED)
-		draw_rect(Rect2(feet + Vector2(0.5, -9.5), Vector2(1, 1)), Color.RED)

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d0uptwh3cjsyi"
-path="res://.godot/imported/heroine.jpg-8e7c95c7f2bc37b3aaa2ff84cd2e97a0.ctex"
+uid="uid://b6f42pf2fjthd"
+path="res://.godot/imported/house_bathroom_2.png-7521522620797517b3478ddd75968372.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/characters/portraits/heroine.jpg"
-dest_files=["res://.godot/imported/heroine.jpg-8e7c95c7f2bc37b3aaa2ff84cd2e97a0.ctex"]
+source_file="res://assets/environments/house_interior/house_bathroom_2.png"
+dest_files=["res://.godot/imported/house_bathroom_2.png-7521522620797517b3478ddd75968372.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
