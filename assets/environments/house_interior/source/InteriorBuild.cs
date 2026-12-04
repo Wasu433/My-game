@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
 
@@ -8,6 +9,9 @@ using System.Text;
 //   house_bedroom_1.png, house_bathroom_2.png, house_bedroom_2.png: the upstairs rooms, each on its own map
 // Drawing helpers are in ../../pixel_art/PixelArt.cs. Positions are in CELLS
 // (1 cell = 3 picture pixels = 1.5 game pixels).
+//
+// Every map also gets a <name>_ruined.png copy: the same house gone old and about to fall apart
+// (after the tea party).
 //
 // Collisions are worked out from the drawing: floors are walkable; walls, the void outside
 // and furniture are solid. The SOLIDS / LOOKS it prints go into
@@ -48,6 +52,16 @@ public class InteriorBuild : PixelArt
 
     static string Floor1(string dst)
     {
+        Floor1Draw();
+        return Finish(dst);
+    }
+
+    // Leave these out of the drawing (their Solid() calls stay, so the ruin comes out the same).
+    // Used by RunLayers to cut them out of the ruined floor as movable pieces.
+    static bool skipSofa, skipTable, skipRug;
+
+    static void Floor1Draw()
+    {
         Begin(400, 304, 61);
 
         // Floors
@@ -74,19 +88,21 @@ public class InteriorBuild : PixelArt
         PassageSide(118, 124, 116, 160, true);   // Kitchen <-> living room
         PassageSide(208, 214, 244, 274, false);  // Hall <-> bathroom
         FrontDoor(228, 248, 292, 304);
+        Look("frontdoor", 226, 282, 250, 298);
 
         // --- Living room ---
         Window(146, 44, 172, 60);
         Window(290, 44, 316, 60);
         EmptyFrame(184, 46, 196, 58);
         EmptyFrame(264, 46, 276, 58);
-        Rug(196, 92, 268, 156, H("#5a3440"), H("#8a5a50"), H("#c8a070"));
+        if (!skipRug) Rug(196, 92, 268, 156, H("#5a3440"), H("#8a5a50"), H("#c8a070"));
         TV(212, 252, 60, 72, 216, 248, 42, 62);
         Solid(212, 60, 252, 72);
         Look("tv", 210, 56, 254, 76);
-        Table(218, 104, 246, 118);
+        if (!skipTable) Table(218, 104, 246, 118);
         Solid(218, 104, 246, 118);
-        SofaBack(204, 136, 260, 152);
+        Look("table", 216, 102, 248, 120);  // Ruined house: a trapdoor under the rug (drawn by house_floor_1.gd)
+        if (!skipSofa) SofaBack(204, 136, 260, 152);
         Solid(204, 136, 260, 152);
         Look("sofa", 200, 132, 264, 156);
         FloorLamp(270, 150);
@@ -153,8 +169,75 @@ public class InteriorBuild : PixelArt
         ShoeCabinet(252, 222, 262, 252);
         Solid(252, 222, 262, 252);
         Look("shoes", 248, 218, 264, 256);
+    }
 
-        return Finish(dst);
+    // The ruined ground floor in movable layers, for pushing the sofa and the table aside and
+    // rolling up the rug (house_floor_1.gd):
+    //   house_floor_1_ruined_bare.png: the ruined floor without the sofa, the coffee table and the rug
+    //   house_floor_1_ruined_sofa.png / _table.png / _rug.png: each piece cut out (transparent
+    //   around it; its shadow is see-through black). Prints where each piece sits (picture pixels).
+    // Run from PowerShell (in this folder), after loading the files as above:
+    //   [InteriorBuild]::RunLayers("..")
+    public static string RunLayers(string outDir)
+    {
+        var full = RuinedFloor1(false, false, false);
+        var noSofa = RuinedFloor1(true, false, false);
+        var noTable = RuinedFloor1(true, true, false);
+        var bare = RuinedFloor1(true, true, true);
+        g = bare;
+        Save(outDir + "\\house_floor_1_ruined_bare.png");
+        var sb = new StringBuilder("const PIECES := {\n");
+        sb.Append(Cut(full, noSofa, outDir + "\\house_floor_1_ruined_sofa.png", "sofa"));
+        sb.Append(Cut(noSofa, noTable, outDir + "\\house_floor_1_ruined_table.png", "table"));
+        sb.Append(Cut(noTable, bare, outDir + "\\house_floor_1_ruined_rug.png", "rug"));
+        return sb.Append("}\n").ToString();
+    }
+
+    static Color[,] RuinedFloor1(bool sofa, bool table, bool rug)
+    {
+        skipSofa = sofa; skipTable = table; skipRug = rug;
+        Floor1Draw();
+        Ruin();
+        skipSofa = skipTable = skipRug = false;
+        return (Color[,])g.Clone();
+    }
+
+    // Saves the cells where `with` differs from `without` (the piece), transparent elsewhere.
+    // A cell that is just `without` made darker is the piece's shadow: saved as see-through black.
+    static string Cut(Color[,] with, Color[,] without, string dst, string name)
+    {
+        int x0 = CW, y0 = CH, x1 = -1, y1 = -1;
+        for (int y = 0; y < CH; y++)
+            for (int x = 0; x < CW; x++)
+                if (with[x, y].ToArgb() != without[x, y].ToArgb()) { x0 = Math.Min(x0, x); y0 = Math.Min(y0, y); x1 = Math.Max(x1, x); y1 = Math.Max(y1, y); }
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        var bmp = new Bitmap(w * CELL, h * CELL, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                Color a = with[x0 + x, y0 + y], b = without[x0 + x, y0 + y];
+                Color c = Color.Transparent;
+                if (a.ToArgb() != b.ToArgb())
+                {
+                    double k = Shade(a, b);
+                    c = k > 0 ? Color.FromArgb(Cl((1 - k) * 255), 0, 0, 0) : a;
+                }
+                for (int j = 0; j < CELL; j++)
+                    for (int i = 0; i < CELL; i++)
+                        bmp.SetPixel(x * CELL + i, y * CELL + j, c);
+            }
+        bmp.Save(dst, System.Drawing.Imaging.ImageFormat.Png);
+        return string.Format("\t\"{0}\": Rect2({1}, {2}, {3}, {4}),\n", name, x0 * CELL, y0 * CELL, w * CELL, h * CELL);
+    }
+
+    // If `a` is `b` darkened evenly (a shadow), how much (0..1); otherwise 0.
+    static double Shade(Color a, Color b)
+    {
+        if (b.R < 12 || b.G < 12 || b.B < 12) return 0;
+        double kr = a.R / (double)b.R, kg = a.G / (double)b.G, kb = a.B / (double)b.B;
+        double k = (kr + kg + kb) / 3;
+        if (k > 0.95 || Math.Abs(kr - k) > 0.06 || Math.Abs(kg - k) > 0.06 || Math.Abs(kb - k) > 0.06) return 0;
+        return k;
     }
 
     // ================= Upstairs: corridor =================
@@ -293,20 +376,349 @@ public class InteriorBuild : PixelArt
         return Finish(dst);
     }
 
+    // ================= Basement =================
+
+    // Under the trapdoor in the living room. Stone floor and walls, a ladder up to the open
+    // trapdoor (dim light falls through it), shelves of old jars, barrels and crates, something
+    // covered with a sheet, and an old chest (the key to the upstairs bedrooms is in it).
+    // The level makes it dark (only a little light around her), so it's drawn fairly plainly.
+    // Run from PowerShell (in this folder), after loading the files as in Run:
+    //   [InteriorBuild]::RunBasement("<full path of the house_interior folder>")
+    // It also makes house_basement_closed.png: the same without the ladder (after the key).
+    public static string RunBasement(string outDir)
+    {
+        BasementDraw(false);
+        Save(outDir + "\\house_basement_closed.png");  // After the key: the ladder and the light are gone
+        BasementDraw(true);
+        Save(outDir + "\\house_basement.png");
+        return Layout();
+    }
+
+    static void BasementDraw(bool ladder)
+    {
+        Begin(200, 160, 70);
+        StoneFloor(24, 40, 176, 140);
+        StoneWall(18, 182, 10, 40);
+        StoneCap(18, 10, 24, 146);
+        StoneCap(176, 10, 182, 146);
+        StoneCap(18, 140, 182, 146);
+
+        // The open trapdoor in the ceiling, and the ladder down from it.
+        for (int y = 0; y < 10 && ladder; y++)
+            for (int x = 90; x < 110; x++)
+                Set(x, y, x == 90 || x == 109 ? WOOD[0] : Lerp(H("#6a6258"), H("#2a2622"), y / 10.0));
+        if (ladder) Ladder(93, 106, 2, 48);
+        Solid(92, 40, 108, 48);
+        Look("ladder", 88, 38, 112, 52);
+        // Light falling through it onto the floor.
+        for (int y = 40; y < 64 && ladder; y++)
+            for (int x = 82; x < 118; x++)
+                if (Ellipse(x, y, 100, 52, 18, 11)) Mul(x, y, 1.18);
+
+        Shelf(30, 14, 64, 44);
+        Solid(30, 38, 64, 44);
+        Look("shelf", 28, 36, 66, 48);
+
+        Barrel(136, 30);
+        Barrel(150, 32);
+        Crate(160, 30, 174, 44);
+        Crate(160, 46, 174, 58);
+        Solid(136, 38, 176, 58);
+        Look("barrels", 134, 36, 176, 62);
+
+        Sheet(146, 92, 172, 122);
+        Solid(146, 108, 172, 122);
+        Look("sheet", 144, 100, 174, 126);
+
+        Chest(34, 112, 56, 126);
+        Solid(34, 116, 56, 126);
+        Look("chest", 32, 110, 58, 130);
+
+        Stain(108, 104);
+        Look("stain", 96, 96, 122, 114);
+
+        SolidGreedy("Wall / furniture", (x, y) => !walk[x, y]);
+    }
+
+    static Color[] FLAG = { H("#1c1a1e"), H("#3a3634"), H("#48423c"), H("#544c44"), H("#625a50") };
+
+    // Uneven flagstones, rows of different lengths, damp patches.
+    static void StoneFloor(int x0, int y0, int x1, int y1)
+    {
+        Walk(x0, y0, x1, y1, true);
+        for (int y = y0; y < y1; y++)
+        {
+            int row = (y - y0) / 7, r = (y - y0) % 7, len = 9 + (row % 3) * 2, off = (int)(Hash(row, 0, 81) * 12);
+            for (int x = x0; x < x1; x++)
+            {
+                int col = (x - x0 + off) / len;
+                bool seam = (x - x0 + off) % len == 0 || r == 6;
+                double h = Hash(col, row, 82);
+                Color c = h < 0.3 ? FLAG[2] : h < 0.75 ? FLAG[3] : FLAG[4];
+                if (seam) c = FLAG[0];
+                else if (r == 0 || (x - x0 + off) % len == 1) c = Scale(c, 1.1);
+                else if (r == 5) c = Scale(c, 0.86);
+                if (!seam && Hash(x, y, 83) < 0.06) c = Scale(c, 0.85);
+                if (VNoise(x / 9.0, y / 7.0, 84) > 0.7) c = Lerp(c, H("#2a2a2c"), 0.45);  // Damp
+                Set(x, y, c);
+            }
+        }
+    }
+
+    // A back wall of rough stone blocks: a dark top (4 rows), blocks, a shadow on the floor below.
+    static void StoneWall(int x0, int x1, int yTop, int yFloor)
+    {
+        Walk(x0, yTop, x1, yFloor, false);
+        for (int y = yTop; y < yFloor; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int j = y - yTop;
+                Color c;
+                if (j < 4) c = j == 0 || j == 3 ? FLAG[0] : FLAG[1];
+                else
+                {
+                    int row = (j - 4) / 5, bx = (x - x0 + (row % 2) * 5) / 10;
+                    bool seam = (j - 4) % 5 == 4 || (x - x0 + (row % 2) * 5) % 10 == 0;
+                    double h = Hash(bx, row, 85);
+                    c = seam ? FLAG[0] : h < 0.4 ? FLAG[2] : h < 0.8 ? FLAG[3] : FLAG[1];
+                    if (!seam && (j - 4) % 5 == 0) c = Scale(c, 1.12);
+                    if (VNoise(x / 4.0, y / 14.0, 86) > 0.72) c = Lerp(c, H("#1e2420"), 0.5);  // Damp streaks
+                    c = Scale(c, 0.7 + 0.3 * j / (double)(yFloor - yTop));
+                }
+                Set(x, y, c);
+            }
+        for (int x = x0; x < x1; x++) { Mul(x, yFloor, 0.6); Mul(x, yFloor + 1, 0.75); Mul(x, yFloor + 2, 0.9); }
+    }
+
+    static void StoneCap(int x0, int y0, int x1, int y1)
+    {
+        Walk(x0, y0, x1, y1, false);
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+                Set(x, y, x == x0 || x == x1 - 1 || y == y0 || y == y1 - 1 ? FLAG[0] : y == y0 + 1 ? FLAG[2] : FLAG[1]);
+    }
+
+    static void Ladder(int x0, int x1, int y0, int y1)
+    {
+        GroundShadow((x0 + x1) / 2.0 + 1, y1, (x1 - x0) / 2.0 + 2, 2, 0.6);
+        for (int y = y0; y < y1; y++)
+        {
+            Set(x0, y, WOOD[1]); Set(x0 + 1, y, WOOD[3]);
+            Set(x1 - 2, y, WOOD[1]); Set(x1 - 1, y, WOOD[3]);
+            if ((y - y0) % 5 == 2)
+                for (int x = x0 + 2; x < x1 - 2; x++) { Set(x, y, WOOD[3]); Set(x, y + 1, WOOD[0]); }
+        }
+    }
+
+    // Shelves against the wall, with old jars (some dark red inside).
+    static void Shelf(int x0, int y0, int x1, int y1)
+    {
+        for (int x = x0 + 1; x < x1 + 1; x++) Mul(x, y1, 0.6);
+        Fill(x0, y0, x1, y1, WOOD[0]);
+        Color[] jar = { H("#5a6a58"), H("#6a5a48"), H("#7a2a2a"), H("#4a3a30"), H("#8a8270") };
+        for (int sy = y0 + 2; sy + 8 < y1; sy += 9)
+        {
+            int x = x0 + 2;
+            while (x < x1 - 5)
+            {
+                if (rng.Next(4) == 0) { x += 3; continue; }
+                int w = 3 + rng.Next(2), h = 4 + rng.Next(3);
+                Color c = jar[rng.Next(jar.Length)];
+                for (int y = sy + 8 - h; y < sy + 8; y++)
+                    for (int i = 0; i < w; i++)
+                        Set(x + i, y, y == sy + 8 - h ? METAL[2] : i == 0 ? Scale(c, 1.3) : c);
+                x += w + 1;
+            }
+            for (int xx = x0; xx < x1; xx++) { Set(xx, sy + 8, WOOD[2]); Set(xx, sy + 9, WOOD[0]); }
+        }
+        Outline(x0, y0, x1, y1, H("#24180f"));
+        for (int i = 0; i < 6; i++) Set(x0 + 3 + i * 5, y0 + 1, H("#a8a49c"));  // Dust and cobweb bits
+    }
+
+    static void Barrel(int x0, int y0)
+    {
+        int w = 13, h = 20;
+        GroundShadow(x0 + w / 2.0 + 1, y0 + h, w / 2.0 + 1, 2, 0.6);
+        for (int y = y0; y < y0 + h; y++)
+            for (int x = x0; x < x0 + w; x++)
+            {
+                int i = x - x0, j = y - y0;
+                if ((i == 0 || i == w - 1) && (j < 2 || j > h - 3)) continue;  // Rounded sides
+                Color c = j < 3 ? (j == 0 ? WOOD[0] : WOOD[2]) : i < 3 ? WOOD[3] : i > w - 4 ? WOOD[0] : WOOD[1];
+                if (j == 6 || j == 7 || j == h - 6 || j == h - 5) c = j % 2 == 0 ? METAL[3] : METAL[1];
+                if (j > 2 && i % 4 == 2 && c != METAL[3] && c != METAL[1]) c = Scale(c, 0.85);
+                Set(x, y, c);
+            }
+    }
+
+    static void Crate(int x0, int y0, int x1, int y1)
+    {
+        for (int x = x0 + 1; x < x1 + 1; x++) Mul(x, y1, 0.65);
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int i = x - x0, j = y - y0, w = x1 - x0, h = y1 - y0;
+                bool edge = i == 0 || i == w - 1 || j == 0 || j == h - 1;
+                bool brace = i == j * w / h || i == (h - 1 - j) * w / h;
+                Set(x, y, edge ? WOOD[0] : brace ? WOOD[3] : j % 4 == 0 ? WOOD[1] : WOOD[2]);
+            }
+    }
+
+    // Something tall (frames? a canvas?) under an old sheet.
+    static void Sheet(int x0, int y0, int x1, int y1)
+    {
+        GroundShadow((x0 + x1) / 2.0 + 1, y1, (x1 - x0) / 2.0 + 1, 2, 0.6);
+        Color[] cloth = { H("#5a5650"), H("#8a857a"), H("#a8a294"), H("#c0baa8") };
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int i = x - x0, j = y - y0, w = x1 - x0;
+                int inset = j < 3 ? 3 - j : 0;  // Rounded top
+                if (i < inset || i >= w - inset) continue;
+                double fold = Math.Sin(i * 0.9 + j * 0.12);
+                Color c = fold > 0.6 ? cloth[3] : fold > -0.2 ? cloth[2] : cloth[1];
+                if (i == inset || i == w - 1 - inset || j == 0) c = cloth[0];
+                if (y >= y1 - 2) c = cloth[(i % 3 == 0) ? 0 : 1];  // Bunched on the floor
+                Set(x, y, c);
+            }
+        for (int k = 0; k < 4; k++) Set(x0 + 6 + k * 5, y0 + 12 + (k % 2) * 3, H("#6a2020"));  // Old red spots
+    }
+
+    static void Chest(int x0, int y0, int x1, int y1)
+    {
+        for (int x = x0 + 1; x < x1 + 1; x++) Mul(x, y1, 0.6);
+        int lid = y0 + 5;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int i = x - x0, w = x1 - x0;
+                bool edge = i == 0 || i == w - 1 || y == y0 || y == y1 - 1 || y == lid;
+                bool band = i == 3 || i == w - 4;
+                Color c = edge ? WOOD[0] : band ? METAL[2] : y < lid ? (y == y0 + 1 ? WOOD[3] : WOOD[2]) : WOOD[1];
+                Set(x, y, c);
+            }
+        int mx = (x0 + x1) / 2;
+        Fill(mx - 1, lid - 1, mx + 2, lid + 3, GOLD[1]);
+        Set(mx, lid + 1, GOLD[0]);
+    }
+
+    // A dried dark red stain on the floor.
+    static void Stain(int cx, int cy)
+    {
+        for (int y = cy - 6; y < cy + 6; y++)
+            for (int x = cx - 11; x < cx + 11; x++)
+            {
+                double d = Math.Pow((x - cx) / 10.0, 2) + Math.Pow((y - cy) / 5.0, 2);
+                double n = VNoise(x / 3.0, y / 3.0, 87);
+                if (d + n * 0.6 < 0.9 && walk[x, y]) g[x, y] = Lerp(g[x, y], H("#3a0808"), d < 0.4 ? 0.8 : 0.6);
+            }
+    }
+
     // ================= Map helpers =================
 
     static void Begin(int cw, int ch, int seed)
     {
         Init(cw, ch, seed);
         walk = new bool[cw, ch];
+        paper = new bool[cw, ch];
+        floorTop = new List<int[]>();
         for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) g[x, y] = VOID;
     }
 
+    // Saves the picture, then a "ruined" copy next to it (<name>_ruined.png): the same house
+    // gone old and about to fall apart. Both share the same SOLIDS / LOOKS.
     static string Finish(string dst)
     {
         SolidGreedy("Wall / furniture", (x, y) => !walk[x, y]);
         Save(dst);
+        Ruin();
+        Save(dst.Replace(".png", "_ruined.png"));
         return Layout();
+    }
+
+    // ================= The ruined house =================
+
+    static bool[,] paper;              // Wallpaper cells (set by WallFace)
+    static List<int[]> floorTop;       // x0, x1, y of each wall's bottom edge (for cobwebs)
+
+    static void Ruin()
+    {
+        var rr = new Random(rng.Next());
+        // Wallpaper peeling off in patches, showing the plaster underneath.
+        for (int y = 0; y < CH; y++)
+            for (int x = 0; x < CW; x++)
+                if (paper[x, y] && VNoise(x / 7.0, y / 5.0, 71) > 0.62)
+                    g[x, y] = Hash(x, y, 72) < 0.2 ? H("#3a3028") : H("#5a5046");
+        // Cracks running down the walls.
+        for (int k = 0; k < CW / 14; k++)
+        {
+            int x = rr.Next(CW), y = rr.Next(CH);
+            if (!paper[x, y]) continue;
+            for (int s = 0; s < 40 && In(x, y) && paper[x, y]; s++)
+            {
+                g[x, y] = H("#1a1418");
+                y++;
+                x += rr.Next(3) - 1;
+                if (rr.Next(9) == 0 && In(x + 1, y)) g[x + 1, y] = H("#1a1418");
+            }
+        }
+        // Broken floorboards, dust and bits of rubbish on the floor.
+        for (int k = 0; k < CW * CH / 900; k++)
+        {
+            int x = rr.Next(CW), y = rr.Next(CH), w = 5 + rr.Next(7), h = 3;
+            bool ok = true;
+            for (int j = 0; j < h && ok; j++) for (int i = 0; i < w && ok; i++) if (!In(x + i, y + j) || !walk[x + i, y + j]) ok = false;
+            if (!ok) continue;
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                {
+                    bool jag = (i == 0 || i == w - 1) && rr.Next(2) == 0;
+                    if (!jag) g[x + i, y + j] = j == 0 ? H("#2a1c14") : H("#0e0a0c");
+                }
+        }
+        for (int y = 0; y < CH; y++)
+            for (int x = 0; x < CW; x++)
+            {
+                if (!walk[x, y]) continue;
+                if (VNoise(x / 12.0, y / 12.0, 73) > 0.68) g[x, y] = Lerp(g[x, y], H("#8a8478"), 0.25);  // Dust
+                double h = Hash(x, y, 74);
+                if (h < 0.006) g[x, y] = H("#4a4038");
+                else if (h < 0.009) g[x, y] = H("#7a7062");
+            }
+        // Cobwebs in the corners where the walls meet the floor... and up at the ceiling.
+        foreach (var f in floorTop)
+        {
+            Web(f[0], f[2] - 1, 1, -1, rr);
+            Web(f[1] - 1, f[2] - 1, -1, -1, rr);
+            Web(f[0], f[3], 1, 1, rr);
+            Web(f[1] - 1, f[3], -1, 1, rr);
+        }
+        // Everything old, faded and dim.
+        for (int y = 0; y < CH; y++)
+            for (int x = 0; x < CW; x++)
+            {
+                var c = g[x, y];
+                double l = (c.R * 0.3 + c.G * 0.59 + c.B * 0.11);
+                var grey = Color.FromArgb(Cl(l), Cl(l), Cl(l));
+                c = Lerp(c, grey, 0.55);
+                c = Color.FromArgb(Cl(c.R * 0.78), Cl(c.G * 0.74), Cl(c.B * 0.68));
+                g[x, y] = c;
+            }
+    }
+
+    // A cobweb in a corner at (x, y), spreading toward (dx, dy).
+    static void Web(int x, int y, int dx, int dy, Random rr)
+    {
+        if (rr.Next(3) == 0) return;
+        Color c = H("#a8a49c");
+        int len = 6 + rr.Next(5);
+        for (int i = 0; i < len; i++)
+        {
+            Set(x + dx * i, y + dy * (i / 2), c);       // Along the wall
+            Set(x + dx * (i / 2), y + dy * i, c);       // Down the wall
+            if (i % 3 == 2)
+                for (int k = 0; k <= i / 2; k++) Set(x + dx * (i - k), y + dy * k, Lerp(c, g[x, y], 0.4));  // Across
+        }
     }
 
     static void Walk(int x0, int y0, int x1, int y1, bool v)
@@ -377,10 +789,12 @@ public class InteriorBuild : PixelArt
                     c = (x - x0) % 8 < 2 ? WALLP[2] : WALLP[1];
                     if ((x - x0) % 8 == 5 && j % 6 == 3) c = WALLP[3];
                     if (j < 7) c = Scale(c, 0.75 + 0.035 * (j - 4));
+                    if (In(x, y)) paper[x, y] = true;
                 }
                 Set(x, y, c);
             }
         for (int x = x0; x < x1; x++) { Mul(x, yFloor, 0.7); Mul(x, yFloor + 1, 0.82); Mul(x, yFloor + 2, 0.92); }
+        floorTop.Add(new[] { x0 + 6, x1 - 6, yFloor, yTop + 4 });
     }
 
     // A wall seen from above (side walls and the bottom edge). Solid.
@@ -412,14 +826,18 @@ public class InteriorBuild : PixelArt
         for (int x = x0 - 1; x <= x1; x++) { Set(x, y0 - 1, TRIM[2]); Set(x, y1, TRIM[0]); }
     }
 
-    // The front door at the bottom of the hall: open, with daylight outside.
+    // The front door at the bottom of the hall, shut (seen from above, in the bottom wall). Solid:
+    // once she's inside she can't get out again.
     static void FrontDoor(int x0, int x1, int y0, int y1)
     {
-        for (int y = y0; y < y1; y++)
-            for (int x = x0; x < x1; x++)
-                Set(x, y, Lerp(H("#e8dcb0"), H("#a8c880"), (y - y0) / (double)(y1 - y0)));
-        for (int y = y0; y < y1; y++) { Set(x0 - 1, y, TRIM[2]); Set(x1, y, TRIM[2]); }
-        Walk(x0, y0, x1, y1, true);
+        for (int y = y0; y < y0 + 6; y++)
+            for (int x = x0 - 2; x < x1 + 2; x++)
+            {
+                Color c = x < x0 || x >= x1 ? TRIM[2] : y == y0 ? WOOD[4] : y == y0 + 5 ? WOOD[0] : (x - x0) % 5 == 0 ? WOOD[1] : WOOD[2];
+                Set(x, y, c);
+            }
+        Set(x1 - 4, y0 + 2, GOLD[2]); Set(x1 - 4, y0 + 3, GOLD[0]);
+        Walk(x0 - 2, y0, x1 + 2, y1, false);
     }
 
     // The dark opening above the stairs (where they go up through the ceiling).

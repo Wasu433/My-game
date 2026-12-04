@@ -21,6 +21,9 @@ const EXIT_MARGIN := 10.0  # Game pixels from an edge that count as "walked out"
 var _player: Player
 var _follower: Follower
 var _leaving := false
+var _mood: CanvasModulate
+var _solid_bodies := {}  # SOLIDS rect -> its StaticBody2D (see remove_solid)
+var _look_nodes := {}    # LOOKS id -> its Interactable (see remove_look)
 
 
 # --- Override ---
@@ -41,6 +44,12 @@ func _dialogue_prefix() -> String:
 	return ""
 
 
+## If not empty and a line exists under this prefix, it is used instead of _dialogue_prefix()
+## (e.g. different lines once the house is ruined).
+func _alt_prefix() -> String:
+	return ""
+
+
 ## Where she starts, in picture pixels, and which way she faces: [position, facing].
 func _start() -> Array:
 	return [Vector2.ZERO, Vector2.DOWN]
@@ -58,6 +67,8 @@ func _check_exits(_p: Vector2) -> void:
 
 
 func _mood_color() -> Color:
+	if Game.flags.get("house_ruined", false):
+		return Color(0.74, 0.72, 0.82)  # The ruined house is dimmer
 	return Color(0.9, 0.88, 0.95)
 
 
@@ -69,9 +80,9 @@ func _ready() -> void:
 		return
 	Game.frame.visible = true
 	y_sort_enabled = true
-	var mood := CanvasModulate.new()
-	mood.color = _mood_color()
-	add_child(mood)
+	_mood = CanvasModulate.new()
+	_mood.color = _mood_color()
+	add_child(_mood)
 
 	var size := _size()
 	_add_body(Rect2(-16, -16, size.x + 32, 16))
@@ -79,12 +90,13 @@ func _ready() -> void:
 	_add_body(Rect2(-16, 0, 16, size.y))
 	_add_body(Rect2(size.x, 0, 16, size.y))
 	for r: Rect2 in _solids():
-		_add_body(_to_game(r))
+		_solid_bodies[r] = _add_body(_to_game(r))
 	var looks := _looks()
 	for id: String in looks:
 		var look := Interactable.new(id, _to_game(looks[id]))
 		look.interacted.connect(_on_look)
 		add_child(look)
+		_look_nodes[id] = look
 
 	_player = Player.new()
 	var start := _start()
@@ -121,12 +133,17 @@ func _physics_process(_delta: float) -> void:
 func _arrive() -> void:
 	Game.lock()
 	await Game.fade_in(0.6)
-	await _arrived()
+	@warning_ignore("redundant_await")
+	await _arrived()  # Levels that override it can make it a coroutine.
 	Game.unlock()
 
 
 func _on_look(id: String) -> void:
-	await Game.say(_dialogue_prefix() + id.get_slice("_", 0))
+	var item := id.get_slice("_", 0)
+	if _alt_prefix() != "" and Game.has_lines(_alt_prefix() + item):
+		await Game.say(_alt_prefix() + item)
+	else:
+		await Game.say(_dialogue_prefix() + item)
 
 
 ## Leaves for `scene`. If `flag` is given, Game.flags[flag] = value first (to tell the next
@@ -147,7 +164,22 @@ func _to_game(r: Rect2) -> Rect2:
 	return Rect2(r.position / ART_SCALE, r.size / ART_SCALE)
 
 
-func _add_body(rect: Rect2) -> void:
+## Takes away one of the SOLIDS boxes (picture pixels, exactly as in the list), e.g. when that
+## furniture becomes movable.
+func remove_solid(r: Rect2) -> void:
+	if _solid_bodies.has(r):
+		_solid_bodies[r].queue_free()
+		_solid_bodies.erase(r)
+
+
+## Takes away one of the LOOKS spots.
+func remove_look(id: String) -> void:
+	if _look_nodes.has(id):
+		_look_nodes[id].queue_free()
+		_look_nodes.erase(id)
+
+
+func _add_body(rect: Rect2) -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.position = rect.get_center()
 	var shape := CollisionShape2D.new()
@@ -156,3 +188,4 @@ func _add_body(rect: Rect2) -> void:
 	shape.shape = box
 	body.add_child(shape)
 	add_child(body)
+	return body

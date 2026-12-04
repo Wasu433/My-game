@@ -8,6 +8,8 @@ extends Npc
 const GAP := 22.0     # How far behind the leader she walks, along the path
 const SPEED := 170.0  # A little faster than running, so she keeps up
 const FAR := 120.0    # Further behind than this, she hurries
+## Followers are in this group; E (talk_party) talks to the one following the player.
+const PARTY_GROUP := "party"
 
 var leader: Actor
 var following := true
@@ -36,6 +38,7 @@ static func maria() -> Follower:
 
 
 func _ready() -> void:
+	add_to_group(PARTY_GROUP)
 	collision_layer = 0
 	collision_mask = 0
 	var talk := Interactable.new("follower", Rect2(-14, -30, 28, 34))
@@ -91,6 +94,12 @@ func _physics_process(delta: float) -> void:
 func face_leader() -> void:
 	facing = dir_to_facing(leader.position - position)
 	leader.facing = dir_to_facing(position - leader.position)
+
+
+## Talked to with E (from anywhere): they turn to each other, then she says talk_key.
+func talk() -> void:
+	face_leader()
+	await Game.say(talk_key)
 
 
 func _on_talk(_id: String) -> void:

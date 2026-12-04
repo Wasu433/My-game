@@ -6,6 +6,8 @@ extends Node
 ## Dialogue lives in one .json file per location (bedroom.json, flower_field.json, ...).
 const DIALOGUE_DIR := "res://data/dialogue"
 const TITLE_SCENE := "res://scenes/ui/title.tscn"
+const GAME_OVER_SCENE := "res://scenes/ui/game_over.tscn"
+const ITEMS_PATH := "res://data/items/items.json"
 const SETTINGS_PATH := "user://settings.cfg"
 const WINDOW_BORDER := Color(0.85, 0.8, 0.9)
 
@@ -23,6 +25,7 @@ var busy: bool:
 		return _locks > 0
 
 var _lines: Dictionary = {}
+var _items: Dictionary = {}  # Item descriptions, loaded the first time one is asked for
 var _locks: int = 0
 var _fade: ColorRect
 var _cg_layer: CanvasLayer
@@ -92,6 +95,10 @@ func unlock() -> void:
 
 
 # --- Dialogue ---
+
+func has_lines(key: String) -> bool:
+	return _lines.has(key)
+
 
 func get_lines(key: String) -> Array:
 	if not _lines.has(key):
@@ -240,6 +247,37 @@ func change_scene(path: String, duration := 0.6, color := Color.BLACK) -> void:
 	get_tree().change_scene_to_file(path)
 
 
+## Items she carries: names in flags["items"] (shown in the pause menu, saved with the game).
+func has_item(item: String) -> bool:
+	return item in flags.get("items", [])
+
+
+## What the item is, from data/items/items.json (shown in the pause menu's item page).
+func item_description(item: String) -> String:
+	if _items.is_empty():
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(ITEMS_PATH))
+		_items = data if data is Dictionary else {"_": []}
+	var lines: Variant = _items.get(item, [])
+	if lines is Array:
+		return "\n".join(PackedStringArray(lines))
+	return str(lines)
+
+
+func give_item(item: String) -> void:
+	var items: Array = flags.get("items", [])
+	if not item in items:
+		items.append(item)
+	flags["items"] = items
+	toast("ได้รับ: " + item, 2.5)
+
+
+## She died. Shows the game over screen; "ลองอีกครั้ง" there goes back to `retry_scene`
+## (with Game.flags as they are now, so set any entry flag before calling this).
+func game_over(retry_scene: String, color := Color.BLACK) -> void:
+	flags["retry_scene"] = retry_scene
+	change_scene(GAME_OVER_SCENE, 1.0, color)
+
+
 # --- Menus ---
 
 ## Shows a pop-up list (see MenuWindow) and waits for a pick.
@@ -297,8 +335,8 @@ func format_time(seconds: float) -> String:
 ## Asks "save?" and, if yes, lets the player pick a slot and saves there.
 ## Loading that slot later starts `scene`; `place` is the name shown in the slot list.
 ## Cancelling the slot list goes back to the question.
-func offer_save(scene: String, place: String) -> void:
-	while await choose("บันทึกเกมก่อนไปต่อไหม?", ["บันทึก", "ไม่บันทึก"], 1) == 0:
+func offer_save(scene: String, place: String, question := "บันทึกเกมก่อนไปต่อไหม?") -> void:
+	while await choose(question, ["บันทึก", "ไม่บันทึก"], 1) == 0:
 		while true:
 			var slot: int = await pick_save_slot(true)
 			if slot < 0:
@@ -425,6 +463,8 @@ func _setup_input() -> void:
 	_add_action("interact", [KEY_Z, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])
 	_add_action("cancel", [KEY_X, KEY_ESCAPE, KEY_BACKSPACE])
 	_add_action("menu", [KEY_ESCAPE])  # Opens the pause menu in levels
+	_add_action("struggle", [KEY_SPACE])  # Mashed to break free (the tub in the ruined house)
+	_add_action("talk_party", [KEY_E])  # Talk to whoever is in her party (Follower), wherever they are
 
 
 func _add_action(action: StringName, keys: Array) -> void:

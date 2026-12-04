@@ -5,6 +5,7 @@ extends CanvasLayer
 ## showing the picked page. It opens on the items she has picked up.
 ##
 ## Left / Right picks a command, Z / Enter opens it, Esc / X closes the menu.
+## Items: Up / Down picks an item and shows what it is (data/items/items.json), Esc / X goes back.
 ## Settings: Up / Down picks a row, Left / Right changes it, Esc / X goes back to the commands.
 
 ## true = go back to the title screen, false = keep playing.
@@ -26,11 +27,14 @@ const HINT_COLOR := Color("#8f8299")
 const SELECTED_FILL := Color("#a5978a")  # Command under the cursor
 const IDLE_FILL := Color(0, 0, 0, 0.35)
 
-enum Focus { COMMANDS, SETTINGS }
+enum Focus { COMMANDS, SETTINGS, ITEMS }
 
 var _focus := Focus.COMMANDS
 var _command := 0
 var _setting := 0
+var _item := 0
+var _item_rows: Array[PanelContainer] = []
+var _item_info: Label
 var _buttons: Array[PanelContainer] = []
 var _setting_rows: Array[PanelContainer] = []
 var _setting_values: Array[Label] = []
@@ -142,6 +146,8 @@ func _clear_page() -> void:
 		child.queue_free()
 	_setting_rows.clear()
 	_setting_values.clear()
+	_item_rows.clear()
+	_item_info = null
 
 
 func _page_title(text: String) -> void:
@@ -165,9 +171,38 @@ func _show_items() -> void:
 		_page.add_child(none)
 		return
 	for item: Variant in items:
-		var label := Game.make_label("•  " + str(item), 22, TEXT_COLOR)
+		var row := PanelContainer.new()
+		var label := Game.make_label(str(item), 22, TEXT_COLOR)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_page.add_child(label)
+		row.add_child(label)
+		_page.add_child(row)
+		_item_rows.append(row)
+	# What the item under the cursor is.
+	var line := ColorRect.new()
+	line.color = Color(Game.WINDOW_BORDER, 0.3)
+	line.custom_minimum_size.y = 1
+	_page.add_child(line)
+	_item_info = Game.make_label("", 20, TEXT_COLOR)
+	_item_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_item_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_page.add_child(_item_info)
+	_update_items()
+
+
+func _update_items() -> void:
+	var items: Array = Game.flags.get("items", [])
+	for i in _item_rows.size():
+		var active := _focus == Focus.ITEMS and i == _item
+		_item_rows[i].add_theme_stylebox_override("panel", _row_cursor if active else _row_empty)
+	if _item_info == null:
+		return
+	if _focus == Focus.ITEMS and _item < items.size():
+		var info := Game.item_description(str(items[_item]))
+		_item_info.text = info if info != "" else "ไม่มีคำอธิบาย"
+		_item_info.add_theme_color_override("font_color", TEXT_COLOR)
+	else:
+		_item_info.text = "กด Z เพื่อดูรายละเอียดของแต่ละชิ้น"
+		_item_info.add_theme_color_override("font_color", HINT_COLOR)
 
 
 func _show_settings() -> void:
@@ -225,7 +260,9 @@ func _update_commands() -> void:
 
 
 func _update_hint() -> void:
-	if _focus == Focus.SETTINGS:
+	if _focus == Focus.ITEMS:
+		_hint.text = "↑ / ↓ = เลือก     Esc / X = กลับ"
+	elif _focus == Focus.SETTINGS:
 		_hint.text = "↑ / ↓ = เลือก     ← / → = ปรับ     Esc / X = กลับ"
 	else:
 		_hint.text = "← / → = เลือก     Z / Enter = ตกลง     Esc / X = ปิดเมนู"
@@ -240,6 +277,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _focus == Focus.SETTINGS:
 		_settings_input(event)
 		return
+	if _focus == Focus.ITEMS:
+		_items_input(event)
+		return
 	if event.is_action_pressed("move_left", true):
 		_command = wrapi(_command - 1, 0, COMMANDS.size())
 		_update_commands()
@@ -250,6 +290,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pick(COMMANDS[_command].id)
 	elif event.is_action_pressed("cancel") and not event.is_echo():
 		_close(false)
+
+
+func _items_input(event: InputEvent) -> void:
+	if event.is_action_pressed("move_up", true):
+		_item = wrapi(_item - 1, 0, _item_rows.size())
+		_update_items()
+	elif event.is_action_pressed("move_down", true):
+		_item = wrapi(_item + 1, 0, _item_rows.size())
+		_update_items()
+	elif event.is_action_pressed("cancel") and not event.is_echo():
+		_focus = Focus.COMMANDS
+		_update_items()
+		_update_commands()
+		_update_hint()
 
 
 func _settings_input(event: InputEvent) -> void:
@@ -274,6 +328,12 @@ func _pick(id: String) -> void:
 	match id:
 		"items":
 			_show_items()
+			if not _item_rows.is_empty():
+				_focus = Focus.ITEMS
+				_item = 0
+				_update_items()
+				_update_commands()
+				_update_hint()
 		"settings":
 			_show_settings()
 			_focus = Focus.SETTINGS

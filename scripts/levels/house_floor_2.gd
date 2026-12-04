@@ -8,6 +8,8 @@ extends PictureLevel
 ## Dialogue: data/dialogue/house.json ("home_" + id).
 
 const BG := preload("res://assets/environments/house_interior/house_floor_2.png")
+## The same place gone old and about to fall apart (after the tea party: Game.flags["house_ruined"]).
+const BG_RUINED := preload("res://assets/environments/house_interior/house_floor_2_ruined.png")
 const DOWNSTAIRS_SCENE := "res://scenes/house/house_floor_1.tscn"
 
 ## Made by InteriorBuild.cs. Walls, the void and furniture, cut into boxes.
@@ -35,13 +37,17 @@ const ROOMS := {
 	"bathroom_2": ["res://scenes/house/house_bathroom_2.tscn", Vector2(546, 612), Vector2(579, 156)],
 	"bedroom_2": ["res://scenes/house/house_bedroom_2.tscn", Vector2(822, 888), Vector2(855, 156)],
 }
+## Doors that won't open (both bedrooms) until she has KEY_ITEM (in Game.flags["items"]).
+## The key is in the chest in the basement under the living room (house_basement.gd).
+const LOCKED := ["bedroom_1", "bedroom_2"]
+const KEY_ITEM := "กุญแจเก่า"
 const DOOR_Y := 150.0                             # Above this (picture px), at a door = going in
 const STAIRS_BOTTOM := Rect2(1026, 276, 102, 30)  # Walking down into here = downstairs
 const START_STAIRS := Vector2(990, 180)           # Coming up the stairs, facing left
 
 
 func _texture() -> Texture2D:
-	return BG
+	return BG_RUINED if not Engine.is_editor_hint() and Game.flags.get("house_ruined", false) else BG
 
 
 func _solids() -> Array:
@@ -54,6 +60,11 @@ func _looks() -> Dictionary:
 
 func _dialogue_prefix() -> String:
 	return "home_"
+
+
+## In the ruined house, "ruin_" lines are used where they exist.
+func _alt_prefix() -> String:
+	return "ruin_" if Game.flags.get("house_ruined", false) else ""
 
 
 func _start() -> Array:
@@ -79,5 +90,10 @@ func _check_exits(p: Vector2) -> void:
 	for room: String in ROOMS:
 		var xs: Vector2 = ROOMS[room][1]
 		if p.x >= xs.x and p.x <= xs.y:
-			go_to(ROOMS[room][0])
+			if room in LOCKED and not Game.has_item(KEY_ITEM):
+				_player.position.y += 8.0  # Step back from the door
+				var ruined: bool = Game.flags.get("house_ruined", false)
+				await Game.say("ruin_locked" if ruined else "home_locked")
+			else:
+				go_to(ROOMS[room][0])
 			return

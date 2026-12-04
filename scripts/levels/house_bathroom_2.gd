@@ -7,6 +7,8 @@ extends PictureLevel
 ## Dialogue: data/dialogue/house.json ("home_" + id).
 
 const BG := preload("res://assets/environments/house_interior/house_bathroom_2.png")
+## The same place gone old and about to fall apart (after the tea party: Game.flags["house_ruined"]).
+const BG_RUINED := preload("res://assets/environments/house_interior/house_bathroom_2_ruined.png")
 const CORRIDOR_SCENE := "res://scenes/house/house_floor_2.tscn"
 
 ## Made by InteriorBuild.cs. Walls, the void and furniture, cut into boxes.
@@ -33,7 +35,7 @@ const START := Vector2(240, 420)    # Where she comes in, facing up
 
 
 func _texture() -> Texture2D:
-	return BG
+	return BG_RUINED if not Engine.is_editor_hint() and Game.flags.get("house_ruined", false) else BG
 
 
 func _solids() -> Array:
@@ -46,6 +48,11 @@ func _looks() -> Dictionary:
 
 func _dialogue_prefix() -> String:
 	return "home_"
+
+
+## In the ruined house, "ruin_" lines are used where they exist.
+func _alt_prefix() -> String:
+	return "ruin_" if Game.flags.get("house_ruined", false) else ""
 
 
 func _start() -> Array:

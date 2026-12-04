@@ -5,22 +5,18 @@ extends Node2D
 ## area moves on to the next one. Maria stands near the end of the last area.
 ##
 ## Flow:
-##   arrive -> she walks STEPS_BEFORE_ROSE steps (the flowers don't mind her) ->
-##   CG: the camera goes to Rose, who walks in while the flowers wither behind her ->
-##   chase through the areas (flowers wither wherever Rose runs) ->
-##   in the last area she sees Maria and runs to her by herself (cutscene):
-##   "ช่วยด้วย!!" / "เอ๊ะ?" / Maria turns / Rose: "ไม่ใช่ตอนนี้..." and Rose vanishes ->
-##   explore. Talking to Maria afterwards: she says she'll take her home and joins
+##   arrive -> walk freely through the areas -> in the last area Maria stands with her
+##   back to the heroine. Talking to her: she turns, says she'll take her home and joins
 ##   (Game.flags["maria_follows"]); from then on she walks behind the heroine (Follower)
 ##   and the right edge of the last area leads to the flower garden.
-## If Rose catches her, the chase restarts at the start of the area she was caught in.
+## Rose doesn't appear yet (no chase). The withering flowers (_wither) are kept for later.
 ##
 ## Look: pixel art like the other maps. The ground (grass, dirt path, plateaus, pine, bushes)
 ## is one picture per area (assets/environments/flower_field/area_<n>.png), drawn by
 ## source/FieldBuild.cs. That script also prints AREAS below. The blue nemophila flowers are
 ## drawn here (FlowerChunk) so they can sway in the wind and wither.
 
-enum Stage { ARRIVE, WALK, CG, CHASE, TRANSITION, MEET, EXPLORE, ENDING }
+enum Stage { ARRIVE, EXPLORE, TALK, TRANSITION }
 
 ## Made by FieldBuild.cs. All in game pixels. One entry per area, left to right.
 ## size: area size (the picture is drawn at 1 / ART_SCALE).
@@ -46,29 +42,20 @@ const BUTTERFLIES := 5                # Per area
 const CHUNK := 80.0
 const FLOWER_SPACING := 18.0          # Bigger = fewer flowers
 const FLOWER_PATCHES := -0.05         # -1..1: higher = more bare grass between patches of flowers
-const WITHER_RADIUS := 24.0           # Flowers this close to Rose wither
+const WITHER_RADIUS := 24.0           # Flowers this close to a _wither() point wither
 const WIND_TICK := 0.1                # Seconds between flower animation frames
-const STEP_SIZE := 16.0
-const STEPS_BEFORE_ROSE := 8          # Steps she can walk before Rose comes
-const ROSE_CG_SPEED := 55.0           # How fast Rose walks in during the CG (slow = scarier)
 const START_POS := Vector2(260, 240)  # Where she arrives in area 1
-const ENTRY_X := 24.0                 # Where she appears after running into a new area
-const RETRY_X := 200.0                # Where she restarts after being caught
-const EXIT_MARGIN := 10.0             # How close to the edge counts as "ran off the edge"
+const ENTRY_X := 24.0                 # Where she appears after walking into a new area
+const EXIT_MARGIN := 10.0             # How close to the edge counts as "walked off the edge"
 const MARIA_FROM_RIGHT := 180.0       # Maria's distance from the right edge of the last area
-const MEET_DISTANCE := 150.0          # During the chase, getting this close to Maria starts the cutscene
 const SAFE_RADIUS := 110.0            # Flowers around Maria never die.
-const FIELD_SCENE := "res://scenes/flower_field/flower_field.tscn"
 ## After talking to Maria, the right edge of the last area leads here.
 const GARDEN_SCENE := "res://scenes/flower_garden/flower_garden.tscn"
 const CALM := Color(0.92, 0.94, 1.0)
-const DANGER := Color(0.9, 0.58, 0.6)
-const CAUGHT_RED := Color(0.35, 0.0, 0.03)
-const ROSE_EYES := Color(0.9, 0.05, 0.1)
 
 
 ## Pixel-art nemophila flowers. They sway in a wind wave and wither in steps
-## (fade -> droop -> dead) when Rose passes. Each flower sits on the art-pixel grid.
+## (fade -> droop -> dead) when _wither() is called near them. Each flower sits on the art-pixel grid.
 class FlowerChunk extends Node2D:
 	const LEAF_DARK := Color("#2f5a3e")
 	const LEAF := Color("#3d6e37")
@@ -172,16 +159,11 @@ var _plateau_tops: Array[Rect2] = []  # Just the grass tops (flowers there never
 var _bushes: Array[Vector2] = []
 var _chunks: Array[FlowerChunk] = []
 var _player: Player
-var _rose: Npc
 var _maria: Npc         # Maria standing in the last area (until she joins).
 var _follower: Follower # Maria walking behind the heroine (after she joins).
 var _maria_pos := Vector2.ZERO
 var _mood: CanvasModulate
-var _chase_timer: Timer
-var _chase_index := 0
-var _walked := 0.0
 var _hint_shown := false
-var _rose_spawn_id := 0  # Cancels a pending Rose entrance when something newer happens.
 var _withered := {}      # Area index -> each chunk's dead_at, so dead flowers stay dead.
 var _now := 0.0
 var _wind_timer := 0.0
@@ -194,22 +176,9 @@ func _ready() -> void:
 	_mood.color = CALM
 	add_child(_mood)
 
-	_rose = Npc.new()
-	_rose.dress_color = Color("#b8323f")
-	_rose.hair_color = Color("#6a1f24")
-	_rose.visible = false
-	_rose.caught_target.connect(_on_caught)
-	add_child(_rose)
-
 	_player = Player.new()
 	_player.facing = Vector2.RIGHT
-	_player.moved.connect(_on_player_moved)
 	add_child(_player)
-
-	_chase_timer = Timer.new()
-	_chase_timer.wait_time = 4.5
-	_chase_timer.timeout.connect(_on_chase_line)
-	add_child(_chase_timer)
 
 	if Game.flags.get("field_entry", "") == "garden":
 		# Back from the flower garden: come in at the right edge of the last area.
@@ -217,14 +186,10 @@ func _ready() -> void:
 		_enter_area(AREAS.size() - 1, func() -> Vector2: return Vector2(_size.x - ENTRY_X, _mid_y()))
 		_player.facing = Vector2.LEFT
 		_fade_in_to_explore()
-	elif Game.flags.get("field_done", false):
-		# Rose is gone already (e.g. loading a save made later): just walk around.
+	elif Game.flags.get("met_maria", false):
+		# Been here already (e.g. loading a save made later): just walk around.
 		_enter_area(0, func() -> Vector2: return START_POS)
 		_fade_in_to_explore()
-	elif Game.flags.get("chase_checkpoint", false):
-		var index: int = clampi(Game.flags.get("chase_area", 0), 0, AREAS.size() - 1)
-		_enter_area(index, func() -> Vector2: return Vector2(RETRY_X, _mid_y()))
-		_retry()
 	else:
 		_enter_area(0, func() -> Vector2: return START_POS)
 		_arrive()
@@ -246,26 +211,19 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if _rose.visible and _stage in [Stage.CG, Stage.CHASE, Stage.MEET]:
-		_wither(_rose.position)
-	match _stage:
-		Stage.CHASE:
-			if _maria and _player.position.distance_to(_maria_pos) < MEET_DISTANCE:
-				_meet_maria()
-			elif not _is_last_area() and _player.position.x > _size.x - EXIT_MARGIN:
-				_next_area()
-		Stage.EXPLORE:
-			if _maria and not _hint_shown and _player.position.distance_to(_maria_pos) < 120.0:
-				_hint_shown = true
-				Game.toast("กด Z เพื่อคุยกับมาเรีย", 3.0)
-			if _player.position.x > _size.x - EXIT_MARGIN:
-				if not _is_last_area():
-					_walk_to_area(1)
-				elif Game.flags.get("met_maria", false):
-					_stage = Stage.TRANSITION
-					Game.change_scene(GARDEN_SCENE)
-			elif _area_index > 0 and _player.position.x < EXIT_MARGIN:
-				_walk_to_area(-1)
+	if _stage != Stage.EXPLORE:
+		return
+	if _maria and not _hint_shown and _player.position.distance_to(_maria_pos) < 120.0:
+		_hint_shown = true
+		Game.toast("กด Z เพื่อคุย", 3.0)
+	if _player.position.x > _size.x - EXIT_MARGIN:
+		if not _is_last_area():
+			_walk_to_area(1)
+		elif Game.flags.get("met_maria", false):
+			_stage = Stage.TRANSITION
+			Game.change_scene(GARDEN_SCENE)
+	elif _area_index > 0 and _player.position.x < EXIT_MARGIN:
+		_walk_to_area(-1)
 
 
 # --- Story beats ---
@@ -277,8 +235,8 @@ func _arrive() -> void:
 	await Game.fade_in(1.5)
 	await Game.say("field_arrive")
 	Game.unlock()
-	_walked = 0.0
-	_stage = Stage.WALK
+	_stage = Stage.EXPLORE
+	Game.toast("ไปทางขวา →", 2.5)
 
 
 func _fade_in_to_explore() -> void:
@@ -288,157 +246,17 @@ func _fade_in_to_explore() -> void:
 	_stage = Stage.EXPLORE
 
 
-func _on_player_moved(dist: float) -> void:
-	if _stage != Stage.WALK:
-		return
-	_walked += dist
-	if _walked >= STEPS_BEFORE_ROSE * STEP_SIZE:
-		_stage = Stage.CG
-		_rose_cg()
-
-
-## The camera goes to Rose, who walks in from the left; the flowers wither behind her.
-func _rose_cg() -> void:
-	Game.lock()
-	await Game.say("rose_footsteps")
-	var y := _clamp_y(_player.position.y)
-	var start := Vector2(14, y)
-	var stop := Vector2(maxf(_player.position.x - 150.0, 90.0), y)
-	_rose.position = start
-	_rose.facing = Vector2.RIGHT
-	_rose.eye_color = ROSE_EYES
-	_rose.modulate.a = 1.0
-	_rose.visible = true
-	_player.facing = Vector2.LEFT
-	create_tween().tween_property(_mood, "color", DANGER, 2.5)
-
-	# A second camera takes over, zooms in on Rose and follows her.
-	var main_cam := _player.camera
-	var cam := Camera2D.new()
-	cam.limit_left = main_cam.limit_left
-	cam.limit_top = main_cam.limit_top
-	cam.limit_right = main_cam.limit_right
-	cam.limit_bottom = main_cam.limit_bottom
-	cam.zoom = main_cam.zoom
-	cam.position = main_cam.get_screen_center_position()
-	add_child(cam)
-	cam.make_current()
-	var look := Vector2(30, -10)  # Look a little ahead of her
-	var go := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
-	go.tween_property(cam, "position", start + look, 1.0)
-	go.tween_property(cam, "zoom", Vector2(3, 3), 1.0)
-	await go.finished
-	create_tween().set_trans(Tween.TRANS_SINE).tween_property(cam, "position", stop + look, start.distance_to(stop) / ROSE_CG_SPEED)
-	await _rose.walk_to(stop, ROSE_CG_SPEED)
-	await get_tree().create_timer(0.6).timeout
-
-	# Back to the heroine.
-	var back := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
-	back.tween_property(cam, "position", main_cam.get_screen_center_position(), 0.9)
-	back.tween_property(cam, "zoom", main_cam.zoom, 0.9)
-	await back.finished
-	main_cam.make_current()
-	main_cam.reset_smoothing()
-	cam.queue_free()
-
-	await Game.say("rose_appear")
-	Game.flags["chase_checkpoint"] = true
-	Game.unlock()
-	_start_chase()
-	Game.toast("Shift = วิ่ง    วิ่งไปทางขวา!", 2.5)
-
-
-func _retry() -> void:
-	Game.lock()
-	await Game.fade_in(0.8)
-	Game.toast("หนี!", 1.5)
-	Game.unlock()
-	_start_chase()
-	_spawn_rose_later(1.0)
-
-
-func _start_chase() -> void:
-	_stage = Stage.CHASE
-	Game.flags["chase_area"] = _area_index
-	_rose.eye_color = ROSE_EYES
-	if _rose.visible:
-		_rose.chase_target = _player
-	create_tween().tween_property(_mood, "color", DANGER, 1.0)
-	_chase_timer.start()
-
-
-func _on_chase_line() -> void:
-	var lines := Game.get_lines("chase")
-	Game.toast(str(lines[_chase_index % lines.size()]), 2.5)
-	_chase_index += 1
-
-
-func _on_caught() -> void:
-	if _stage != Stage.CHASE:
-		return
-	_stage = Stage.ENDING
-	_chase_timer.stop()
-	Game.lock()
-	await Game.fade_out(0.5, CAUGHT_RED)
-	await Game.say("caught")
-	Game.change_scene(FIELD_SCENE, 0.1, CAUGHT_RED)
-
-
-## During the chase she sees Maria and runs to her by herself. Rose catches up, says
-## "not now" and vanishes.
-func _meet_maria() -> void:
-	_stage = Stage.MEET
-	_rose_spawn_id += 1  # Cancel a Rose entrance that hasn't happened yet.
-	_chase_timer.stop()
-	_rose.stop_chase()
-	Game.lock()
-
-	var spot := _maria_pos + Vector2(-36, 0)
-	await _player.walk_to(spot, Player.RUN_SPEED)
-	_player.facing = Vector2.RIGHT
-	await Game.say("maria_meet_1")       # ช่วยด้วย!! / เอ๊ะ?
-	_maria.facing = Vector2.LEFT
-	await get_tree().create_timer(0.4).timeout
-	await Game.say("maria_meet_2")       # หญิงสาวหันมา
-
-	# Rose catches up and stops behind the heroine.
-	var rose_spot := Vector2(maxf(spot.x - 100.0, 20.0), spot.y)
-	if not _rose.visible or _rose.position.distance_to(rose_spot) > 300.0:
-		_rose.position = Vector2(maxf(rose_spot.x - 240.0, 10.0), rose_spot.y)
-	_rose.modulate.a = 1.0
-	_rose.visible = true
-	_player.facing = Vector2.LEFT
-	await _rose.walk_to(rose_spot, 140.0)
-	_rose.facing = Vector2.RIGHT
-	await get_tree().create_timer(0.3).timeout
-	await Game.say("maria_meet_3")       # โรส: ไม่ใช่ตอนนี้...
-
-	# Rose fades away and the field calms down.
-	_rose.eye_color = Color(0.12, 0.1, 0.12)
-	create_tween().tween_property(_mood, "color", CALM, 1.5)
-	var tw := create_tween()
-	tw.tween_property(_rose, "modulate:a", 0.0, 1.5)
-	await tw.finished
-	_rose.visible = false
-
-	Game.flags.erase("chase_checkpoint")
-	Game.flags.erase("chase_area")
-	Game.flags["field_done"] = true
-	_hint_shown = false
-	Game.unlock()
-	_stage = Stage.EXPLORE
-
-
-## Talking to Maria: during the chase it starts the meeting; afterwards she offers to take
-## the heroine home and joins (she follows from now on, all the way to the house).
+## Talking to Maria: she turns around, offers to take the heroine home and joins
+## (she follows from now on, all the way to the house).
 func _on_maria(_id: String) -> void:
-	if _stage == Stage.CHASE:
-		_meet_maria()
-		return
 	if _stage != Stage.EXPLORE:
 		return
-	_stage = Stage.ARRIVE  # Block re-entry while she talks.
+	_stage = Stage.TALK  # Block re-entry while she talks.
+	Game.lock()
+	_player.facing = Actor.dir_to_facing(_maria.position - _player.position)
+	await Game.say("maria_meet")  # หญิงสาวหันมา
 	_maria.facing = Actor.dir_to_facing(_player.position - _maria.position)
+	await get_tree().create_timer(0.4).timeout
 	await Game.say("maria_join")
 	Game.flags["met_maria"] = true
 	Game.flags["maria_follows"] = true
@@ -451,8 +269,9 @@ func _on_maria(_id: String) -> void:
 	_follower.start_following()
 	_maria.queue_free()
 	_maria = null
+	Game.unlock()
 	_stage = Stage.EXPLORE
-	Game.toast("มาเรียเข้าร่วมทีม    ไปทางขวา →", 3.0)
+	Game.toast("ลูน่าเข้าร่วมทีม    กด E เพื่อคุยกับเพื่อนร่วมทีม    ไปทางขวา →", 4.0)
 
 
 # --- Areas ---
@@ -471,26 +290,7 @@ func _clamp_y(y: float) -> float:
 	return clampf(y, 20.0, _size.y - 20.0)
 
 
-## Chase: she ran off the right edge. Quick fade, build the next area, and Rose follows a bit
-## later. The further behind Rose was, the longer she takes to come in.
-func _next_area() -> void:
-	_stage = Stage.TRANSITION
-	var gap := _rose.position.distance_to(_player.position) if _rose.visible else 300.0
-	_rose_spawn_id += 1
-	_rose.stop_chase()
-	_rose.visible = false
-	Game.lock()
-	await Game.fade_out(0.25)
-	var y := _player.position.y
-	_enter_area(_area_index + 1, func() -> Vector2: return Vector2(ENTRY_X, _clamp_y(y)))
-	Game.flags["chase_area"] = _area_index
-	await Game.fade_in(0.25)
-	Game.unlock()
-	_stage = Stage.CHASE
-	_spawn_rose_later(clampf(gap / _rose.chase_speed, 0.8, 2.5))
-
-
-## Explore: she walked off the left (step = -1) or right (step = 1) edge.
+## She walked off the left (step = -1) or right (step = 1) edge.
 ## She comes in on the matching side of the other area, at the same height.
 func _walk_to_area(step: int) -> void:
 	_stage = Stage.TRANSITION
@@ -504,20 +304,6 @@ func _walk_to_area(step: int) -> void:
 	await Game.fade_in(0.25)
 	Game.unlock()
 	_stage = Stage.EXPLORE
-
-
-## Rose walks in from the left edge after `delay` seconds and starts chasing again.
-func _spawn_rose_later(delay: float) -> void:
-	_rose_spawn_id += 1
-	var id := _rose_spawn_id
-	await get_tree().create_timer(delay).timeout
-	if id != _rose_spawn_id or _stage != Stage.CHASE:
-		return
-	_rose.position = Vector2(10, _clamp_y(_player.position.y))
-	_rose.facing = Vector2.RIGHT
-	_rose.modulate.a = 1.0
-	_rose.visible = true
-	_rose.chase_target = _player
 
 
 ## Throws away the current area and builds area `index`.
@@ -568,13 +354,13 @@ func _enter_area(index: int, player_pos: Callable) -> void:
 	_add_body(Rect2(-16, 0, 16, _size.y))
 	_add_body(Rect2(_size.x, 0, 16, _size.y))
 
-	if _is_last_area() and not Game.flags.get("maria_follows", false):
+	if _is_last_area() and not Game.flags.get("met_maria", false):  # Until she has joined (even if she isn't following later)
 		_maria = Npc.new()
 		_maria.dress_color = Color("#6d9bd8")
 		_maria.hair_color = Color("#c9a26a")
 		_maria.position = _maria_pos
-		# Before the meeting she has her back to the heroine (who comes from the left).
-		_maria.facing = Vector2.LEFT if Game.flags.get("field_done", false) else Vector2.RIGHT
+		# She has her back to the heroine (who comes from the left) until they talk.
+		_maria.facing = Vector2.RIGHT
 		_area.add_child(_maria)
 		var talk := Interactable.new("maria", Rect2(-14, -30, 28, 34))
 		talk.interacted.connect(_on_maria)
@@ -587,7 +373,7 @@ func _enter_area(index: int, player_pos: Callable) -> void:
 		_follower.place_behind()
 
 
-## A plateau, blocked by a sideways capsule so Rose slides around it instead of getting stuck
+## A plateau, blocked by a sideways capsule so walkers slide around it instead of getting stuck
 ## on a flat wall. (The plateau itself is in the picture.)
 func _add_plateau(top: Rect2) -> void:
 	_plateau_tops.append(top)

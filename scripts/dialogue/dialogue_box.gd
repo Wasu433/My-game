@@ -15,7 +15,8 @@ const PORTRAIT_SIZE := Vector2(120, 120)
 ## Speakers not listed here (and narration) show no portrait.
 const PORTRAITS := {
 	"ตัวเอก": {"file": "heroine", "hair": Color("#2a1f1d"), "dress": Color("#7a5c8f")},
-	"มาเรีย": {"file": "maria", "hair": Color("#c9a26a"), "dress": Color("#6d9bd8")},
+	"สาวผมทอง": {"file": "maria", "hair": Color("#c9a26a"), "dress": Color("#6d9bd8")},  # Luna before she says her name
+	"ลูน่า": {"file": "maria", "hair": Color("#c9a26a"), "dress": Color("#6d9bd8")},  # Luna (called "maria" in the code)
 	"โรส": {"file": "rose", "hair": Color("#6a1f24"), "dress": Color("#b8323f")},
 }
 

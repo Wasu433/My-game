@@ -26,6 +26,7 @@ const BED_HEAD := Vector2(30, 18)  # Her head on the pillow
 const BED_EXIT := Vector2(64, 46)  # Where she stands up beside the bed (below the nightstand)
 const WAKE_SPOT := Vector2(80, 58)  # Where she lands after getting out of bed
 const FIELD_SCENE := "res://scenes/flower_field/flower_field.tscn"
+const THIS_SCENE := "res://scenes/bedroom/bedroom.tscn"
 ## Full-screen picture shown while she looks out of the window.
 const WINDOW_CG := "res://assets/artworks/window/Window.jpg"
 ## Sound files. Until these exist, a placeholder click plays instead.
@@ -228,6 +229,9 @@ func _all_checked() -> bool:
 
 
 func _on_interacted(id: String) -> void:
+	if id == "painting":
+		await _painting_save()
+		return
 	if id == "door":
 		_door_tries += 1
 		if _door_unlocked:
@@ -248,8 +252,6 @@ func _on_interacted(id: String) -> void:
 			await Game.say_with_cg(WINDOW_CG, "window")
 	elif not _window_open:
 		await Game.say("not_now")
-	elif id == "painting":
-		await Game.say("painting_locked")
 	elif id.begins_with("frame"):
 		await Game.say("frame_empty")
 	else:
@@ -348,8 +350,19 @@ func _drop_painting() -> void:
 	Game.play_sfx(BREAK_SFX)
 
 
-## She opens the unlocked door, gets the chance to save, then steps through into the next scene.
-## A save made here starts at the flower field when loaded.
+## The save point: her painting (Luna and Rose in the flower field). The same painting hangs
+## in Luna's house later (house_floor_1.gd). Before the door is unlocked a save starts the
+## bedroom over; after, it starts at the flower field.
+func _painting_save() -> void:
+	await Game.say("painting_broken" if _painting_broken else "painting_locked")
+	if _door_unlocked:
+		await Game.offer_save(FIELD_SCENE, "ทุ่งดอกไม้", "บันทึกเกมไหม?")
+	else:
+		await Game.offer_save(THIS_SCENE, "ห้องนอน", "บันทึกเกมไหม?")
+
+
+## She opens the unlocked door and steps through into the next scene.
+## (Saving is at the painting: see _painting_save.)
 func _open_door() -> void:
 	if _door_open:
 		return
@@ -357,7 +370,6 @@ func _open_door() -> void:
 	Game.play_sfx(OPEN_SFX)
 	_door_open = true
 	await _wait(0.6)  # Let the light from the open door show first
-	await Game.offer_save(FIELD_SCENE, "ทุ่งดอกไม้")
 	Game.change_scene(FIELD_SCENE, 1.5, Color.WHITE)
 
 

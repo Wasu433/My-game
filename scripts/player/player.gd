@@ -93,6 +93,17 @@ func _physics_process(_delta: float) -> void:
 	_probe.position = Vector2(0, -4) + facing * 12.0
 	if not Game.busy and Input.is_action_just_pressed("interact"):
 		_try_interact()
+	elif not Game.busy and Input.is_action_just_pressed("talk_party"):
+		_talk_to_party()
+
+
+## E: talk to the party member walking with her (no need to walk up to them).
+func _talk_to_party() -> void:
+	for node in get_tree().get_nodes_in_group(Follower.PARTY_GROUP):
+		var member := node as Follower
+		if member and member.following and member.leader == self:
+			member.talk()
+			return
 
 
 func _try_interact() -> void:
